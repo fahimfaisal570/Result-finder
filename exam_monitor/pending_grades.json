@@ -5,5 +5,12 @@
         "exam_name": "B.Sc. in Civil Engineering 4th year 2nd Semester Examination of 2024 (Old Syllabus)",
         "profile_name": "civil 05",
         "added_at": "2026-11-09T05:51:49.002958"
+    },
+    "1964": {
+        "pro_id": "13",
+        "exam_id": "1964",
+        "exam_name": "B.Sc. in Electrical and Electronic Engineering 4th year 2nd Semester Examination of 2024",
+        "profile_name": "eee 08",
+        "added_at": "2026-11-29T09:41:43.122889"
     }
 }
