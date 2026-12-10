@@ -4,4 +4,4 @@ numpy
 altair
 requests
 fpdf2
-weasyprint
+pyarrow<25

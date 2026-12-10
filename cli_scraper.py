@@ -1278,30 +1278,133 @@ def generate_retake_report(results, exam_name, return_html=False):
     return html
 
 
-def generate_pdf_from_html(html_str):
-    """Converts HTML report string into PDF bytes via pdfkit (wkhtmltopdf) or WeasyPrint."""
-    import shutil
-    page_css = "<style>@page { size: 230mm 5000mm; margin: 0mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }</style>"
-    html_with_page = html_str.replace('</head>', page_css + '</head>', 1) if '</head>' in html_str else page_css + html_str
+def _pdf_safe(text):
+    import html as _html
+    s = _html.unescape(str(text or "")).replace("\xa0", " ").replace("—", "-").replace("–", "-")
+    return " ".join(s.split()).encode("latin-1", "replace").decode("latin-1")
 
-    try:
-        import pdfkit
-        exe = shutil.which("wkhtmltopdf") or next(
-            (p for p in (r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe", r"C:\Program Files (x86)\wkhtmltopdf\bin\wkhtmltopdf.exe", r"C:\wkhtmltopdf\bin\wkhtmltopdf.exe") if os.path.exists(p)),
-            None,
-        )
-        options = {
-            'page-height': '5000mm', 'page-width': '230mm',
-            'margin-top': '0mm', 'margin-right': '0mm', 'margin-bottom': '0mm', 'margin-left': '0mm',
-            'encoding': 'UTF-8', 'enable-local-file-access': None, 'quiet': ''
-        }
-        return pdfkit.from_string(html_with_page, False, options=options, configuration=pdfkit.configuration(wkhtmltopdf=exe) if exe else None)
-    except Exception:
-        try:
-            from weasyprint import HTML
-            return HTML(string=html_with_page).write_pdf()
-        except Exception:
-            raise RuntimeError("PDF engine unavailable. Please install wkhtmltopdf or weasyprint.")
+
+def generate_pdf_from_html(html_str):
+    """Converts HTML report string into PDF bytes via fpdf2 (pure Python, zero OS deps)."""
+    from html.parser import HTMLParser
+    from fpdf import FPDF
+    from fpdf.fonts import FontFace
+
+    class _Parser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.blocks = []
+            self._skip = False
+            self._tag = None
+            self._cls = ""
+            self._buf = []
+            self._table = None
+            self._row = None
+
+        def handle_starttag(self, tag, attrs):
+            cls = dict(attrs).get("class", "")
+            if tag == "style":
+                self._skip = True
+            elif tag == "table":
+                self._table = []
+            elif tag == "tr" and self._table is not None:
+                self._row = []
+            elif tag in ("th", "td") and self._row is not None:
+                self._buf = []
+            elif tag == "br" and self._tag:
+                self._buf.append("\n")
+            elif tag in ("h1", "h2") or (tag in ("span", "div") and any(k in cls for k in ("summary-text", "summary-row", "no-participants"))):
+                self._tag, self._cls, self._buf = tag, cls, []
+
+        def handle_data(self, data):
+            if not self._skip and (self._row is not None or self._tag):
+                self._buf.append(data)
+
+        def handle_endtag(self, tag):
+            if tag == "style":
+                self._skip = False
+            elif tag in ("th", "td") and self._row is not None:
+                self._row.append((tag == "th", _pdf_safe("".join(self._buf))))
+                self._buf = []
+            elif tag == "tr" and self._table is not None and self._row:
+                self._table.append(self._row)
+                self._row = None
+            elif tag == "table" and self._table is not None:
+                self.blocks.append(("table", self._table))
+                self._table = None
+            elif tag == self._tag:
+                txt = "\n".join(_pdf_safe(part) for part in "".join(self._buf).split("\n") if _pdf_safe(part))
+                if txt:
+                    kind = "h1" if tag == "h1" else "h2" if tag == "h2" else self._cls
+                    self.blocks.append((kind, txt))
+                self._tag, self._cls, self._buf = None, "", []
+
+    parser = _Parser()
+    parser.feed(html_str or "")
+
+    # ponytail: uses fpdf2 + stdlib HTMLParser instead of pdfkit/weasyprint to avoid OS binary/apt deps
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_margins(12, 12, 12)
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_draw_color(0, 0, 0)
+
+    head_face = FontFace(emphasis="BOLD", fill_color=(244, 244, 244), size_pt=9)
+    col_spec = {
+        "sl": (10, "CENTER"), "rank": (12, "CENTER"), "inst": (14, "CENTER"),
+        "grade": (16, "CENTER"), "gp": (14, "CENTER"), "sgpa": (16, "CENTER"),
+        "cgpa": (16, "CENTER"), "status": (20, "CENTER"), "result": (22, "CENTER"),
+        "reg no": (24, "CENTER"), "course code": (26, "LEFT"),
+    }
+
+    for kind, content in parser.blocks:
+        pdf.set_x(pdf.l_margin)
+        if kind == "h1":
+            pdf.set_font("Times", "B", 16)
+            pdf.multi_cell(pdf.epw, 7, content, align="C", new_x="LMARGIN", new_y="NEXT")
+        elif "summary-text" in kind:
+            pdf.set_font("Times", "", 9)
+            pdf.set_text_color(51, 51, 51)
+            pdf.multi_cell(pdf.epw, 4.5, content, align="C", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_text_color(0, 0, 0)
+            pdf.ln(1.5)
+        elif kind == "h2":
+            pdf.ln(2.5)
+            pdf.set_font("Times", "B", 11)
+            pdf.multi_cell(pdf.epw, 5.5, content, align="L", new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1)
+        elif "no-participants" in kind:
+            pdf.ln(4)
+            pdf.set_font("Times", "I", 10)
+            pdf.multi_cell(pdf.epw, 6, content, align="C", new_x="LMARGIN", new_y="NEXT")
+        elif "summary-row" in kind:
+            pdf.set_font("Times", "B", 9)
+            pdf.multi_cell(pdf.epw, 5.5, content, align="L", new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(2)
+        elif kind == "table" and content:
+            headers = [cell[1] for cell in content[0]]
+            specs = [col_spec.get(h.lower(), (58, "LEFT")) for h in headers]
+            total_w = sum(w for w, _ in specs) or 1
+            col_widths = tuple(pdf.epw * (w / total_w) for w, _ in specs)
+            text_align = tuple(a for _, a in specs)
+            pdf.set_font("Times", "", 8.5)
+            with pdf.table(
+                col_widths=col_widths,
+                text_align=text_align,
+                headings_style=head_face,
+                cell_fill_color=(250, 250, 250),
+                cell_fill_mode="ROWS",
+                line_height=5.2,
+                padding=1.5,
+            ) as table:
+                for row in content:
+                    trow = table.row()
+                    for _, val in row:
+                        trow.cell(val)
+            pdf.ln(2)
+
+    return bytes(pdf.output())
 
 
 def generate_transcript_report(records, title, name, return_html=False):
