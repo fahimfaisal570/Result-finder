@@ -576,6 +576,37 @@ class TestSchemaAndAcid(unittest.TestCase):
         self.assertEqual(aa["code"], "CSE-1102")
         self.assertEqual(aa["reason"], "Increased by 0.50 (from 2.25), but still improvable")
 
+    def test_compute_advanced_projection_didnt_attend_all_students(self):
+        deep_result = {'true_cgpa': 2.10, 'total_credits': 12.0}
+        effective_grades = {
+            "EEE-1103": {"gp": 2.25, "credit": 3.0, "source": "main", "name": "Circuits"},
+            "PHY-1203": {"gp": 2.00, "credit": 3.0, "source": "main", "name": "Physics"},
+            "MATH-2105": {"gp": 0.00, "credit": 3.0, "source": "main", "name": "Linear Algebra"},
+            "CSE-2201": {"gp": 3.00, "credit": 3.0, "source": "main", "name": "DBMS"},
+        }
+        retake_records = [
+            {
+                "_exam_id": "1374",
+                "Subjects": [
+                    {"code": "EEE-1103", "gp": "0.00", "grade": "-"},
+                    {"code": "PHY-1203", "gp": "0.00", "grade": "F"},
+                    {"code": "MATH-2105", "gp": "0.00", "grade": "-"},
+                    {"code": "CSE-2201", "gp": "0.00", "grade": "-"},
+                ],
+            }
+        ]
+        adv = database.compute_advanced_projection(
+            deep_result=deep_result,
+            effective_grades=effective_grades,
+            retake_records=retake_records,
+            profile_name="cse 10"
+        )
+        reasons = {x["code"]: x["reason"] for x in adv["already_attempted"]}
+        self.assertEqual(reasons["EEE-1103"], "Didn't attend")
+        self.assertEqual(reasons["MATH-2105"], "Didn't attend")
+        self.assertEqual(reasons["CSE-2201"], "Didn't attend")
+        self.assertEqual(reasons["PHY-1203"], "Attempted (F) \u2014 kept 2.00")
+
 
     def test_compute_graduation_projection_uses_adj_cgpa_and_credits(self):
         deep_result = {

@@ -725,7 +725,7 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
     """
 
     import datetime
-    bd_time = datetime.datetime.utcnow() + datetime.timedelta(hours=6)
+    bd_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)
     timestamp_str = bd_time.strftime("%Y-%m-%d %H:%M:%S")
 
     html = ["<div id='cli-report-root'>", css, "<div class='container'>"]
@@ -1878,7 +1878,7 @@ def generate_retake_report(results, exam_name, return_html=False):
     Shows 'No participants' message when results list is empty.
     """
     import datetime
-    bd_time = datetime.datetime.utcnow() + datetime.timedelta(hours=6)
+    bd_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)
     timestamp_str = bd_time.strftime("%Y-%m-%d %H:%M:%S")
 
     css = """
@@ -2219,7 +2219,7 @@ def generate_transcript_report(records, title, name, return_html=False):
     }
     """
     import datetime
-    bd_time = datetime.datetime.utcnow() + datetime.timedelta(hours=6)
+    bd_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)
     timestamp_str = bd_time.strftime("%Y-%m-%d %H:%M:%S")
 
     css_wrapped = "<div id='cli-transcript-root'><style>" + css + "</style><div class='transcript-paper'>"

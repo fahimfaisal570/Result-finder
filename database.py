@@ -1977,10 +1977,25 @@ def compute_advanced_projection(
             code = str(subj.get('code', '')).strip().upper().replace(' ', '-')
             if not code: continue
             gp = min(float(subj.get('gp', 0) or 0), 4.0)
+            grade = str(subj.get('grade', '')).strip().upper()
             eid = int(rec.get('_exam_id', 0) or 0)
             if code not in attempted_subjects:
                 attempted_subjects[code] = []
-            attempted_subjects[code].append({'gp': gp, 'exam_id': eid})
+            attempted_subjects[code].append({'gp': gp, 'grade': grade, 'exam_id': eid})
+
+    def _attempt_reason(attempts, curr_gp, orig_gp_val):
+        latest = max(attempts, key=lambda a: a['exam_id'])
+        if latest['gp'] == 0.0 and latest['grade'] not in ('F', 'I', 'W', 'WH'):
+            if orig_gp_val is not None and curr_gp > orig_gp_val:
+                return f"Didn't attend latest (previously increased to {curr_gp:.2f} from {orig_gp_val:.2f})"
+            return "Didn't attend"
+        if latest['gp'] == 0.0:
+            if curr_gp < 2.0:
+                return f"Attempted ({latest['grade']}) \u2014 still failing"
+            return f"Attempted ({latest['grade']}) \u2014 kept {curr_gp:.2f}"
+        if orig_gp_val is not None and curr_gp > orig_gp_val:
+            return f"Increased by {curr_gp - orig_gp_val:.2f} (from {orig_gp_val:.2f}), but still improvable"
+        return f"Attempted ({latest['gp']:.2f}) \u2014 still {curr_gp:.2f}"
 
     pending_retakes = []
     improvement_candidates = []
@@ -2020,13 +2035,11 @@ def compute_advanced_projection(
             })
             projected_points_retakes += (simulated_gp - curr_gp) * credit
             projected_points_all += (simulated_gp - curr_gp) * credit
-            # Show in already_attempted if student filled a retake form but GP stayed < 2.0
-            # (GP=0.00 means didn't attend — portal dash parses to 0.00)
             if code in attempted_subjects:
                 already_attempted.append({
                     'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
                     'attempt_gp': max((a['gp'] for a in attempted_subjects[code]), default=0),
-                    'reason': "Didn't attend",
+                    'reason': _attempt_reason(attempted_subjects[code], curr_gp, g.get('original_gp')),
                     'semester': sem_num
                 })
 
@@ -2054,22 +2067,21 @@ def compute_advanced_projection(
                 projected_points_all += (simulated_gp - curr_gp) * credit
 
             # --- ALSO log in already_attempted if a retake/improvement was taken before ---
-            orig_gp_val = g.get('original_gp')
-            if orig_gp_val is not None and curr_gp > orig_gp_val:
-                reason_str = f"Increased by {curr_gp - orig_gp_val:.2f} (from {orig_gp_val:.2f}), but still improvable"
-            else:
-                reason_str = f"Attempted but still {curr_gp:.2f}"
-
             if code in attempted_subjects:
                 attempt_gp = max((a['gp'] for a in attempted_subjects[code]), default=0)
                 already_attempted.append({
                     'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
                     'attempt_gp': attempt_gp,
-                    'reason': reason_str,
+                    'reason': _attempt_reason(attempted_subjects[code], curr_gp, g.get('original_gp')),
                     'semester': sem_num
                 })
             elif source in ('retake_cleared', 'improvement_cleared', 'retake_improved'):
-                # Retake improved it but still <= 2.75
+                # Retake improved it but still <= 2.75 (no raw retake_records passed)
+                orig_gp_val = g.get('original_gp')
+                if orig_gp_val is not None and curr_gp > orig_gp_val:
+                    reason_str = f"Increased by {curr_gp - orig_gp_val:.2f} (from {orig_gp_val:.2f}), but still improvable"
+                else:
+                    reason_str = f"Attempted but still {curr_gp:.2f}"
                 already_attempted.append({
                     'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
                     'attempt_gp': curr_gp,
@@ -2089,7 +2101,16 @@ def compute_advanced_projection(
                 'reason': reason, 'clear_type': source, 'semester': sem_num
             })
 
-        # else: 2.76 <= GP <= 2.99 from main exam → no action needed, not shown
+        elif code in attempted_subjects:
+            # e.g. >= 2.76 from main exam, but student also filled a retake/improvement form
+            already_attempted.append({
+                'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
+                'attempt_gp': max((a['gp'] for a in attempted_subjects[code]), default=0),
+                'reason': _attempt_reason(attempted_subjects[code], curr_gp, g.get('original_gp')),
+                'semester': sem_num
+            })
+
+        # else: 2.76 <= GP <= 2.99 or >= 3.0 from main exam with no retake attempts → not shown
 
     proj_cgpa_retakes = projected_points_retakes / total_credits if total_credits > 0 else 0.0
     proj_cgpa_all = projected_points_all / total_credits if total_credits > 0 else 0.0
