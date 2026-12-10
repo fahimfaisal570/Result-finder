@@ -1278,65 +1278,30 @@ def generate_retake_report(results, exam_name, return_html=False):
     return html
 
 
-def get_pdfkit_config():
-    import os
-    import pdfkit
-    possible_paths = [
-        r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe",
-        r"C:\Program Files (x86)\wkhtmltopdf\bin\wkhtmltopdf.exe",
-        r"C:\wkhtmltopdf\bin\wkhtmltopdf.exe"
-    ]
-    for p in possible_paths:
-        if os.path.exists(p):
-            try: return pdfkit.configuration(wkhtmltopdf=p)
-            except Exception: pass
-    return None
-
 def generate_pdf_from_html(html_str):
-    """
-    Converts HTML report string into PDF bytes via pdfkit (wkhtmltopdf).
-    Auto-detects wkhtmltopdf executable path on Windows and falls back to WeasyPrint if needed.
-    """
-    page_css = """<style>
-        @page { size: 230mm 5000mm; margin: 0mm; }
-        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    </style>"""
+    """Converts HTML report string into PDF bytes via pdfkit (wkhtmltopdf) or WeasyPrint."""
+    import shutil
+    page_css = "<style>@page { size: 230mm 5000mm; margin: 0mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }</style>"
     html_with_page = html_str.replace('</head>', page_css + '</head>', 1) if '</head>' in html_str else page_css + html_str
-
-    options = {
-        'page-height': '5000mm',
-        'page-width': '230mm',
-        'margin-top': '0mm',
-        'margin-right': '0mm',
-        'margin-bottom': '0mm',
-        'margin-left': '0mm',
-        'encoding': 'UTF-8',
-        'enable-local-file-access': None,
-        'quiet': ''
-    }
 
     try:
         import pdfkit
-        config = get_pdfkit_config()
-        if config:
-            return pdfkit.from_string(html_with_page, False, options=options, configuration=config)
-        else:
-            return pdfkit.from_string(html_with_page, False, options=options)
-    except Exception as e1:
+        exe = shutil.which("wkhtmltopdf") or next(
+            (p for p in (r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe", r"C:\Program Files (x86)\wkhtmltopdf\bin\wkhtmltopdf.exe", r"C:\wkhtmltopdf\bin\wkhtmltopdf.exe") if os.path.exists(p)),
+            None,
+        )
+        options = {
+            'page-height': '5000mm', 'page-width': '230mm',
+            'margin-top': '0mm', 'margin-right': '0mm', 'margin-bottom': '0mm', 'margin-left': '0mm',
+            'encoding': 'UTF-8', 'enable-local-file-access': None, 'quiet': ''
+        }
+        return pdfkit.from_string(html_with_page, False, options=options, configuration=pdfkit.configuration(wkhtmltopdf=exe) if exe else None)
+    except Exception:
         try:
             from weasyprint import HTML
             return HTML(string=html_with_page).write_pdf()
-        except Exception as e2:
-            try:
-                from io import BytesIO
-                from xhtml2pdf import pisa
-                result_buf = BytesIO()
-                pdf_status = pisa.pisaDocument(BytesIO(html_with_page.encode("utf-8")), result_buf)
-                if not pdf_status.err:
-                    return result_buf.getvalue()
-                raise RuntimeError(f"xhtml2pdf error code: {pdf_status.err}")
-            except Exception as e3:
-                raise RuntimeError("PDF engine unavailable. Please install wkhtmltopdf, weasyprint, or xhtml2pdf.")
+        except Exception:
+            raise RuntimeError("PDF engine unavailable. Please install wkhtmltopdf or weasyprint.")
 
 
 def generate_transcript_report(records, title, name, return_html=False):

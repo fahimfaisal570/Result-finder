@@ -432,22 +432,9 @@ def process_and_mail(pro_id, dept_name, exam_id, exam_name):
     full_title = f"Department: {dept_name} | Exam: {exam_name} | Target Batch: {profile_name}"
     html_report = cs.generate_html_report(results, full_title, pro_id=pro_id, sess_id=sess_id)
     
-    import pdfkit  # Defer import for fast-boot optimization
     print("📄 Rendering HTML to PDF Format...")
     try:
-        # options to ensure CSS renders correctly and fits the page
-        options = {
-            'page-height': '5000mm', # Force continuous one-page scroll
-            'page-width': '230mm',  # Slightly wider for aesthetics
-            'margin-top': '0mm',
-            'margin-right': '0mm',
-            'margin-bottom': '0mm',
-            'margin-left': '0mm',
-            'encoding': "UTF-8",
-            'enable-local-file-access': None,
-            'quiet': ''
-        }
-        pdf_bytes = pdfkit.from_string(html_report, False, options=options)
+        pdf_bytes = cs.generate_pdf_from_html(html_report)
     except Exception as e:
         print(f"PDF Generation failed: {e}")
         return False

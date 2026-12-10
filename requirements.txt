@@ -5,4 +5,3 @@ altair
 requests
 fpdf2
 weasyprint
-xhtml2pdf
