@@ -9,11 +9,6 @@ import cli_scraper as cs
 import database as db
 import ui_components as ui
 
-
-# --- Session State Initialization ---
-if "is_admin" not in st.session_state:
-    st.session_state.is_admin = True
-
 # --- Essential Design System ---
 st.set_page_config(page_title="Result Finder", page_icon="favicon.ico", layout="wide")
 ui.inject_essential_ui()
@@ -187,7 +182,6 @@ else: # Saved Profiles Mode
                     # Remove duplicate registration numbers (ensure uniqueness)
                     parsed_regs = list(dict.fromkeys(parsed_regs))
                     db.save_provisional_profile(prov_name.lower().strip(), pro_id_prov, sess_id_prov, [(r,) for r in parsed_regs])
-                    cs.batch_manager.save_provisional_to_json(prov_name.lower().strip(), pro_id_prov, sess_id_prov, parsed_regs)
                     st.session_state.clear_prov_inputs = True
                     st.success(f"Provisional batch '{prov_name}' created!")
                     st.cache_data.clear()

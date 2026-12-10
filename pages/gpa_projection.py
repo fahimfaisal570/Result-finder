@@ -17,9 +17,6 @@ import database as db
 import cli_scraper as cs
 import ml_predictor
 
-if "is_admin" not in st.session_state:
-    st.session_state.is_admin = True
-
 if '_deep_cache' not in st.session_state:
     st.session_state._deep_cache = {}
 
@@ -49,59 +46,6 @@ query_input = st.text_input(
     key="gpa_proj_search"
 )
 query = query_input.strip()
-
-# --- Helpers ---
-def exam_label(e):
-    name = e.get('exam_name') or f"Exam {e['exam_id']}"
-    pattern = r'(?i)(\d[A-Za-z]+)\s+year\s+(\d[A-Za-z]+)\s+Semester.*?(?:of\s+)?(\d{4})'
-    match = re.search(pattern, name)
-    if match:
-        name = f"{match.group(1).capitalize()} Yr {match.group(2).capitalize()} Sem'{match.group(3)[-2:]}"
-    elif len(name) > 40:
-        name = name[:37] + "…"
-    return f"{name} [{e['exam_id']}]"
-
-@st.cache_data(ttl=3600)
-def _pre_warm_resources(pro_id):
-    cs.warm_connection_pool(num_connections=6)
-    cs.fetch_programs_and_sessions()
-    if pro_id:
-        cs.fetch_exams(pro_id)
-    return True
-
-def _run_deep_analysis(reg_no, stu_name, sess_id, profile_name, pro_id, latest_exam_label):
-    if not pro_id:
-        return None
-    _programs, _sessions = cs.fetch_programs_and_sessions()
-    _all_exams = cs.fetch_exams(pro_id) if pro_id else {}
-    if not _all_exams:
-        return None
-
-    # Filter to cohort-relevant exams (student's year onward) — avoids false positives
-    # from other batches while still picking up all retake/improvement exams for this student.
-    _filtered_eids = cs.get_relevant_exams(sess_id, _sessions, _all_exams)
-    _tasks = [(int(reg_no), sess_id, _eid) for _eid in _filtered_eids]
-
-    _history = cs.run_batch_scan_engine(
-        tasks=_tasks,
-        pro_id=pro_id,
-        exam_id="0",
-        all_sessions=_sessions,
-        num_threads=20
-    )
-
-    if not _history:
-        return None
-
-    for rec in _history:
-        eid = rec.get('_exam_id')
-        if eid and eid in _all_exams:
-            rec['_exam_name'] = _all_exams[eid]
-
-    result = db.compute_deep_analysis(_history, profile_name, latest_exam_label)
-    if result is not None:
-        result['_history'] = _history  # reuse in transcript — no second scan
-    return result
 
 @st.fragment
 def render_provisional_simulator(profile_name):
@@ -285,7 +229,7 @@ def render_student_projection_card(row):
     exam_count = row.get("exam_count", 0)
 
     if pro_id:
-        _pre_warm_resources(pro_id)
+        ui.pre_warm_resources(pro_id)
 
     cache_key = f"{profile_name}_{reg}_{sess_id}"
     btn_key = f"proj_deep_{profile_name}_standalone_{reg}_{sess_id}"
@@ -760,9 +704,9 @@ def render_student_projection_card(row):
             with hdr_col4:
                 if st.button("Deep Analysis", key=btn_key, help=f"Fetch full record for {name} and compute True CGPA + projections", width="stretch"):
                     exams = db.get_exams_for_profile(profile_name)
-                    latest_exam_lbl = exam_label(exams[0]) if exams else ""
+                    latest_exam_lbl = ui.format_exam_label(exams[0]) if exams else ""
                     with st.spinner(f"Scanning full academic history for {name} ({reg})… 1–2 min."):
-                        result = _run_deep_analysis(reg, name, sess_id, profile_name, pro_id, latest_exam_lbl)
+                        result = ui.run_deep_analysis(reg, sess_id, profile_name, pro_id, latest_exam_lbl)
                     st.session_state._deep_cache[cache_key] = result
                     st.rerun(scope="fragment")
 

@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 
 def inject_essential_ui():
@@ -270,3 +271,57 @@ def add_contact_section():
     </div>
     """
     st.markdown(contact_html, unsafe_allow_html=True)
+
+
+def format_exam_label(e):
+    """Condenses exam title with exam ID for dropdowns."""
+    name = e.get('exam_name') or f"Exam {e['exam_id']}"
+    match = re.search(r'(?i)(\d[A-Za-z]+)\s+year\s+(\d[A-Za-z]+)\s+Semester.*?(?:of\s+)?(\d{4})', name)
+    if match:
+        name = f"{match.group(1).capitalize()} Yr {match.group(2).capitalize()} Sem'{match.group(3)[-2:]}"
+    elif len(name) > 40:
+        name = name[:37] + "…"
+    return f"{name} [{e['exam_id']}]"
+
+
+@st.cache_data(ttl=3600)
+def pre_warm_resources(pro_id):
+    """Concurrently pre-warm the connection pool and pre-fetch program/session/exam metadata."""
+    import cli_scraper as cs
+    cs.warm_connection_pool(num_connections=6)
+    cs.fetch_programs_and_sessions()
+    if pro_id:
+        cs.fetch_exams(pro_id)
+    return True
+
+
+def run_deep_analysis(reg_no, sess_id, profile_name, pro_id, exam_label_str):
+    """Fetch full student record from portal and compute precise analysis."""
+    if not pro_id:
+        return None
+    import cli_scraper as cs
+    import database as db
+    _, _sessions = cs.fetch_programs_and_sessions()
+    _all_exams = cs.fetch_exams(pro_id)
+    if not _all_exams:
+        return None
+
+    _filtered_eids = cs.get_relevant_exams(sess_id, _sessions, _all_exams)
+    _history = cs.run_batch_scan_engine(
+        tasks=[(int(reg_no), sess_id, _eid) for _eid in _filtered_eids],
+        pro_id=pro_id,
+        exam_id="0",
+        all_sessions=_sessions,
+        num_threads=20,
+    )
+    if not _history:
+        return None
+
+    for rec in _history:
+        eid = rec.get('_exam_id')
+        if eid and eid in _all_exams:
+            rec['_exam_name'] = _all_exams[eid]
+    result = db.compute_deep_analysis(_history, profile_name, exam_label_str)
+    if result is not None:
+        result['_history'] = _history
+    return result

@@ -17,9 +17,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import database as db
 import cli_scraper as cs
 
-if "is_admin" not in st.session_state:
-    st.session_state.is_admin = True
-
 # ---------------------------------------------------------------------------
 # Helper Logic
 # ---------------------------------------------------------------------------
@@ -131,21 +128,7 @@ if not exams and _is_provisional:
   ui.add_contact_section()
   st.stop()
 
-# Build display labels: "Exam Name (exam_id)" — latest on top
-def exam_label(e):
-  name = e.get('exam_name') or f"Exam {e['exam_id']}"
-  
-  # Intelligently condense names like "B.Sc. in Computer Science... 3rd year 1st Semester... of 2024"
-  pattern = r'(?i)(\d[A-Za-z]+)\s+year\s+(\d[A-Za-z]+)\s+Semester.*?(?:of\s+)?(\d{4})'
-  match = re.search(pattern, name)
-  if match:
-    name = f"{match.group(1).capitalize()} Yr {match.group(2).capitalize()} Sem'{match.group(3)[-2:]}"
-  elif len(name) > 40:
-    name = name[:37] + "…"
-    
-  return f"{name} [{e['exam_id']}]"
-
-exam_options = {exam_label(e): e for e in exams}
+exam_options = {ui.format_exam_label(e): e for e in exams}
 selected_label = st.sidebar.selectbox("Select Semester:", list(exam_options.keys()))
 selected_exam = exam_options[selected_label]
 exam_id    = selected_exam['exam_id']
@@ -164,15 +147,12 @@ with st.sidebar.expander("Exam Management", expanded=False):
 
   st.markdown("---")
   st.markdown("**⚠️ Danger Zone**")
-  if st.session_state.get("is_admin", False):
-    confirm_delete = st.checkbox("Confirm — I want to delete this exam scan", key=f"del_confirm_{exam_id}")
-    if st.button("Delete This Exam Scan", type="primary", disabled=not confirm_delete):
-      db.delete_exam(profile_name, exam_id)
-      st.cache_data.clear()
-      st.success(f"Exam `{exam_id}` deleted. Student roster preserved.")
-      st.rerun()
-  else:
-    st.info("🔒 Admin access required to manage exam scans.")
+  confirm_delete = st.checkbox("Confirm — I want to delete this exam scan", key=f"del_confirm_{exam_id}")
+  if st.button("Delete This Exam Scan", type="primary", disabled=not confirm_delete):
+    db.delete_exam(profile_name, exam_id)
+    st.cache_data.clear()
+    st.success(f"Exam `{exam_id}` deleted. Student roster preserved.")
+    st.rerun()
 
 # ---------------------------------------------------------------------------
 # Load data scoped to selected exam
@@ -387,61 +367,10 @@ promo_target, is_even_sem, promo_yr = get_promotion_rules(selected_label)
 if '_deep_cache' not in st.session_state:
   st.session_state._deep_cache = {} # keyed by f"{profile_name}_{reg}"
 
-@st.cache_data(ttl=3600)
-def _pre_warm_resources(pro_id):
-  """Concurrently pre-warm the connection pool and pre-fetch program/session/exam metadata."""
-  import cli_scraper as cs
-  cs.warm_connection_pool(num_connections=6)
-  cs.fetch_programs_and_sessions()
-  if pro_id:
-    cs.fetch_exams(pro_id)
-  return True
-
 _p_data_init = profiles.get(profile_name, {})
 _pro_id_init = _p_data_init.get("pro_id", "")
 if _pro_id_init:
-  _pre_warm_resources(_pro_id_init)
-
-def _run_deep_analysis(reg_no, stu_name, sess_id):
-  """Fetch full student record from portal and compute precise analysis."""
-
-  _p_data = profiles.get(profile_name, {})
-  _pro_id = _p_data.get("pro_id", "")
-  if not _pro_id:
-    return None
-
-  _sess_id = sess_id
-
-  # Fetch portal data
-  _programs, _sessions = cs.fetch_programs_and_sessions()
-  _all_exams = cs.fetch_exams(_pro_id) if _pro_id else {}
-  if not _all_exams:
-    return None
-
-  # Filter to cohort-relevant exams (student's year onward) — same logic as gpa_projection.py
-  _filtered_eids = cs.get_relevant_exams(_sess_id, _sessions, _all_exams)
-  _tasks = [(int(reg_no), _sess_id, _eid) for _eid in _filtered_eids]
-
-  # Run scan
-  _history = cs.run_batch_scan_engine(
-    tasks=_tasks,
-    pro_id=_pro_id,
-    exam_id="0",
-    all_sessions=_sessions,
-    num_threads=20
-  )
-
-  if not _history:
-    return None
-
-  # Attach exam names
-  for rec in _history:
-    eid = rec.get('_exam_id')
-    if eid and eid in _all_exams:
-      rec['_exam_name'] = _all_exams[eid]
-
-  # Run precise computation
-  return db.compute_deep_analysis(_history, profile_name, selected_label)
+  ui.pre_warm_resources(_pro_id_init)
 
 
 def _render_deep_result(result, reg, name="", sess_id="AUTO"):
@@ -561,7 +490,8 @@ if show_strategic_brief:
           else:
             if st.button("Deep Analysis", key=btn_key, help=f"Fetch full record for {name} and compute precise CGPA, target, and pending retakes"):
               with st.spinner(f"Scanning full academic history for {name} ({reg})… This takes 1-2 minutes."):
-                result = _run_deep_analysis(reg, name, sess_id)
+                _pro_id = profiles.get(profile_name, {}).get("pro_id", "")
+                result = ui.run_deep_analysis(reg, sess_id, profile_name, _pro_id, selected_label)
               st.session_state._deep_cache[cache_key] = result
               st.rerun()
 

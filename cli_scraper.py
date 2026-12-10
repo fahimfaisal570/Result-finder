@@ -16,9 +16,7 @@ import time
 import re
 import collections
 import random
-import urllib.parse as urllib_parse
 import queue
-input_func = input
 import json
 try:
     import database as db
@@ -78,10 +76,6 @@ HEADERS = {
 # Session Globals
 SESSION_UA = random.choice(USER_AGENTS)
 
-# Robust path resolution for Android persistence
-ORIGINAL_DIR = os.getcwd()
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__)) or ORIGINAL_DIR
-
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -133,8 +127,6 @@ def warm_connection_pool(num_connections=6):
     with concurrent.futures.ThreadPoolExecutor(max_workers=num_connections) as executor:
         futures = [executor.submit(_warm_single, m) for m in methods]
         concurrent.futures.wait(futures)
-
-global_backoff_until = 0
 
 # Compiled regular expressions for robust, zero-dependency HTML parsing
 PAT_PUB_DATE_1 = re.compile(r"(?:Publication\s*Date|Date\s*of\s*Publication|Result\s*Publish(?:ed)?(?:\s*Date)?|Published\s*(?:On|Date)?)[^\d]*?(\d{2}[-/\.]\d{2}[-/\.]\d{4}|\d{4}[-/\.]\d{2}[-/\.]\d{2})", re.I | re.S)
@@ -237,7 +229,7 @@ class BatchManager:
                 for i, (sid, sname) in enumerate(variants, 1):
                     print(f"    [{i}] {sname} (session: {sid})")
                 print("    [A] Remove ALL")
-                choice = input_func(f"  Which one to remove? (1-{len(variants)} or A): ").strip()
+                choice = input(f"  Which one to remove? (1-{len(variants)} or A): ").strip()
                 if choice.upper() == 'A':
                     for sid, _ in variants:
                         db.remove_student_from_profile(name, reg, sid)
@@ -253,34 +245,6 @@ class BatchManager:
             
     def delete_batch(self, name):
         db.delete_profile(name)
-
-    def save_profiles(self):
-        """No-op for SQLite backend as writes are immediate."""
-        return True
-
-    def save_provisional_to_json(self, name, pro_id, sess_id, regs):
-        """Save a provisional batch to saved_profiles.json (main branch storage)."""
-        profiles_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saved_profiles.json")
-        profiles_dict = {}
-        if os.path.exists(profiles_path):
-            try:
-                with open(profiles_path, "r") as f:
-                    profiles_dict = json.load(f)
-            except Exception:
-                pass
-        
-        profiles_dict[name] = {
-            "pro_id": pro_id,
-            "sess_id": sess_id,
-            "regs": [[r, sess_id, "Unknown"] for r in regs],
-            "is_provisional": True
-        }
-        
-        try:
-            with open(profiles_path, "w") as f:
-                json.dump(profiles_dict, f, indent=2)
-        except Exception as e:
-            print(f"Error saving to saved_profiles.json: {e}")
 
 batch_manager = BatchManager()
 
@@ -636,6 +600,93 @@ def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all")
     info['_sess_id'] = sess_id
     return info, is_student_found
 
+def _bd_timestamp():
+    import datetime
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _report_css(root_id, extra_css="", h2_size="17px", h2_margin="22px 0 8px 0", table_margin="8px"):
+    return f"""
+    #{root_id} {{
+        background-color: transparent !important;
+        color: #000000 !important;
+        font-family: 'Times New Roman', Times, 'Georgia', serif !important;
+        line-height: 1.5 !important;
+        margin: 0 !important;
+        padding: 10px 0 !important;
+    }}
+    #{root_id} .report-block {{
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 30px 35px !important;
+        border-radius: 0px !important;
+        margin-bottom: 30px !important;
+        border: 1px solid #000000 !important;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25) !important;
+        display: block !important;
+        box-sizing: border-box !important;
+    }}
+    #{root_id} .title-section {{
+        text-align: center !important;
+        margin-bottom: 22px !important;
+        border-bottom: 2px solid #000000 !important;
+        padding-bottom: 14px !important;
+    }}
+    #{root_id} h1 {{
+        color: #000000 !important;
+        font-size: 24px !important;
+        font-weight: 800 !important;
+        margin: 0 0 4px 0 !important;
+        text-transform: uppercase !important;
+        letter-spacing: 1.5px !important;
+        font-family: 'Times New Roman', serif !important;
+    }}
+    #{root_id} h2 {{
+        color: #000000 !important;
+        font-size: {h2_size} !important;
+        font-weight: 700 !important;
+        margin: {h2_margin} !important;
+        border-left: 5px solid #000000 !important;
+        padding-left: 12px !important;
+        font-family: 'Times New Roman', serif !important;
+    }}
+    #{root_id} .summary-text {{
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        color: #333333 !important;
+        letter-spacing: 0.5px !important;
+    }}
+    #{root_id} table {{
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 13.5px !important;
+        margin-bottom: {table_margin} !important;
+        background: #ffffff !important;
+        border: 1px solid #000000 !important;
+    }}
+    #{root_id} th {{
+        background: #f4f4f4 !important;
+        color: #000000 !important;
+        font-weight: 700 !important;
+        text-align: center !important;
+        text-transform: uppercase !important;
+        font-size: 12.5px !important;
+        letter-spacing: 0.8px !important;
+        padding: 8px 10px !important;
+        border: 1px solid #000000 !important;
+    }}
+    #{root_id} td {{
+        padding: 8px 10px !important;
+        text-align: left !important;
+        border: 1px solid #000000 !important;
+        color: #000000 !important;
+        background: #ffffff !important;
+    }}
+    #{root_id} tr:nth-child(even) td {{ background: #fafafa !important; }}
+    {extra_css}
+    """
+
+
 def generate_html_report(results, report_title, pro_id=None, sess_id=None):
     """Builds a responsive HTML report optimized for Mobile."""
     
@@ -669,40 +720,14 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
             valid_cgpa_results.append((cgpa, res))
         except (ValueError, TypeError): pass
     valid_cgpa_results.sort(key=lambda x: x[0], reverse=True)
-    css = """
-    <style>
-        #cli-report-root { 
-            background-color: transparent !important;
-            color: #000000 !important;
-            font-family: 'Times New Roman', Times, 'Georgia', serif !important;
-            line-height: 1.5 !important;
-            margin: 0 !important;
-            padding: 10px 0 !important;
-        }
+    css = "<style>" + _report_css(
+        "cli-report-root",
+        h2_size="18px",
+        h2_margin="18px 0 10px 0",
+        table_margin="18px",
+        extra_css="""
         #cli-report-root .container { max-width: 920px !important; margin: 0 auto !important; }
-        #cli-report-root .report-block { 
-            background: #ffffff !important;
-            color: #000000 !important;
-            padding: 30px 35px !important;
-            border-radius: 0px !important;
-            margin-bottom: 30px !important;
-            border: 1px solid #000000 !important;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25) !important;
-            display: block !important;
-            box-sizing: border-box !important;
-        }
-        #cli-report-root .title-section { text-align: center !important; margin-bottom: 22px !important; border-bottom: 2px solid #000000 !important; padding-bottom: 14px !important; }
-        #cli-report-root h1 { color: #000000 !important; font-size: 24px !important; font-weight: 800 !important; margin: 0 0 4px 0 !important; text-transform: uppercase !important; letter-spacing: 1.5px !important; font-family: 'Times New Roman', serif !important; }
-        #cli-report-root h2 { 
-            color: #000000 !important; font-size: 18px !important; font-weight: 700 !important; margin: 18px 0 10px 0 !important; 
-            border-left: 5px solid #000000 !important; padding-left: 12px !important; font-family: 'Times New Roman', serif !important;
-        }
-        #cli-report-root .summary-text { font-size: 13px !important; font-weight: 600 !important; color: #333333 !important; letter-spacing: 0.5px !important; }
         #cli-report-root .table-container { overflow-x: auto !important; margin-top: 12px !important; }
-        #cli-report-root table { width: 100% !important; border-collapse: collapse !important; font-size: 13.5px !important; margin-bottom: 18px !important; background: #ffffff !important; border: 1px solid #000000 !important; }
-        #cli-report-root th { background: #f4f4f4 !important; color: #000000 !important; font-weight: 700 !important; text-align: center !important; text-transform: uppercase !important; font-size: 12.5px !important; letter-spacing: 0.8px !important; padding: 8px 10px !important; border: 1px solid #000000 !important; }
-        #cli-report-root td { padding: 8px 10px !important; text-align: left !important; border: 1px solid #000000 !important; color: #000000 !important; background: #ffffff !important; }
-        #cli-report-root tr:nth-child(even) td { background: #fafafa !important; }
         #cli-report-root td.center { text-align: center !important; }
         #cli-report-root .col-sl { width: 45px !important; text-align: center !important; color: #000000 !important; }
         #cli-report-root .col-reg { width: 95px !important; text-align: center !important; font-weight: 700 !important; font-family: 'Courier New', monospace !important; color: #000000 !important; }
@@ -712,12 +737,10 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
         #cli-report-root .data-bold { font-weight: 700 !important; color: #000000 !important; }
         #cli-report-root .award-text { font-weight: 700 !important; color: #000000 !important; font-style: italic !important; }
         #cli-report-root .fec-row td { background: #f5f7f0 !important; }
-    </style>
-    """
+        """,
+    ) + "</style>"
 
-    import datetime
-    bd_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)
-    timestamp_str = bd_time.strftime("%Y-%m-%d %H:%M:%S")
+    timestamp_str = _bd_timestamp()
 
     html = ["<div id='cli-report-root'>", css, "<div class='container'>"]
     
@@ -826,82 +849,6 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
     
     html.append("</div></div>")
     return "".join(html)
-
-def filter_dict_by_search(d, search_str):
-    search_str = search_str.lower()
-    return collections.OrderedDict((k, v) for k, v in d.items() if search_str in v.lower())
-
-def prompt_selection(items_dict, prompt_text, default_idx=0):
-    print("\n[ {0} ]".format(prompt_text))
-    
-    keys = list(items_dict.keys())
-    if len(keys) == 1:
-        print("Auto-selected: {0}".format(items_dict[keys[0]]))
-        return keys[0], items_dict[keys[0]]
-        
-    filtered_items = items_dict
-    if len(items_dict) > 20:
-        search = input_func("Enter a search term (or press Enter to list all, 'b' for Back): ").strip()
-        if search.lower() == 'b': return 'b', 'b'
-        if search: filtered_items = filter_dict_by_search(items_dict, search)
-    
-    # Ensure items are sorted alphabetically by their display text
-    sorted_items = sorted(filtered_items.items(), key=lambda x: x[1])
-    keys = [item[0] for item in sorted_items]
-    
-    default_display = default_idx + 1 if default_idx < len(keys) else 1
-    
-    for i, key in enumerate(keys, 1): 
-        ind = " [*]" if i == default_display else ""
-        print("[{0}]{1} {2}".format(i, ind, dict(sorted_items)[key]))
-        
-    while True:
-        try:
-            choice = input_func("Select (1-{0}) (Enter for {1}): ".format(len(keys), default_display)).strip().lower()
-            if choice == 'b': return 'b', 'b'
-            
-            if not choice:
-                idx = default_display - 1
-            else:
-                idx = int(choice) - 1
-                
-            if 0 <= idx < len(keys): return keys[idx], filtered_items[keys[idx]]
-        except: pass
-        print("Invalid.")
-
-def prompt_preloaded_program(items_dict):
-    # Ground Truth IDs based on Live Site Audit
-    c_id = "14" if "14" in items_dict else None
-    e_id = "13" if "13" in items_dict else None
-    cv_id = "12" if "12" in items_dict else None
-        
-    print("\n[ Select Discipline ]")
-    print("[1] B.Sc. in Computer Science (CSE)" + ("" if c_id else " (N/A)"))
-    print("[2] B.Sc. in Electrical and Electronic (EEE)" + ("" if e_id else " (N/A)"))
-    print("[3] B.Sc. in Civil Engineering (Civil)" + ("" if cv_id else " (N/A)"))
-    
-    while True:
-        c = input_func("Select (1-3) or 'b': ").strip().lower()
-        if c == 'b': return 'b', 'b'
-        if c == '1' and c_id: return c_id, items_dict[c_id]
-        if c == '2' and e_id: return e_id, items_dict[e_id]
-        if c == '3' and cv_id: return cv_id, items_dict[cv_id]
-        print("Invalid.")
-
-def prompt_custom_session(sessions, prompt_text):
-    print("\n[ {0} ]".format(prompt_text))
-    while True:
-        c = input_func("Session (last 2 digits of HSC year) [e.g. 21] or 'l' to list all: ").strip().lower()
-        if c == 'b': return 'b', 'b'
-        if c == 'l': return prompt_selection(sessions, "All Sessions")
-        
-        if c.isdigit() and len(c) == 2:
-            t = "20" + c
-            for k, v in sessions.items():
-                if t in v:
-                    print("Auto-Matched: {}".format(v))
-                    return k, v
-        print("No match for '{}'. Try 'l' to list.".format(c))
 
 def parse_range(range_str):
     if not range_str.strip(): return []
@@ -1176,41 +1123,6 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
         db.set_meta_cache(cache_key, {"mains": dict(mains), "retakes": dict(retakes)})
 
     return mains, retakes
-def handle_exam_selection(exams_dict, batch_session=None, probe_regs=None, pro_id=None):
-    if not exams_dict: return ('b', None, False)
-    mains, others = classify_exams(exams_dict, batch_session, probe_regs, pro_id)
-    print("\n[ Select Examination ]")
-    m_keys = list(mains.keys())
-    if not m_keys:
-        if str(batch_session).lower() != "any":
-            print("ℹ️ No 'Main' exams detected for session '{}'.".format(batch_session))
-    else:
-        for i, k in enumerate(m_keys, 1): print("[{0}] {1}".format(i, mains[k]))
-    
-    nx = len(m_keys) + 1
-    print("[{0}] ... List All / Retake Exams".format(nx))
-    print("[{0}] ... Custom Search".format(nx + 1))
-    print("[b] Back")
-    
-    while True:
-        c = input_func("Choice: ").strip().lower()
-        if c == 'b': return ('b', None, None)
-        try:
-            val = int(c)
-            if 1 <= val <= len(m_keys): return m_keys[val-1], mains[m_keys[val-1]], False
-            if val == nx:
-                res = prompt_selection(others, "Other Exams")
-                if res[0] != 'b': return res[0], res[1], False
-                return handle_exam_selection(exams_dict, batch_session)
-            if val == nx+1:
-                w = input_func("Search: ").strip().lower()
-                f = collections.OrderedDict([(k,v) for k,v in exams_dict.items() if w in v.lower()])
-                res = prompt_selection(f, "Results")
-                if res[0] != 'b': return res[0], res[1], False
-                return handle_exam_selection(exams_dict, batch_session)
-        except: pass
-        print("Invalid.")
-
 def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock, print_lock, total_tasks, completed_tasks, target_college, all_sessions=None, progress_callback=None):
     while True:
         try: item = task_queue.get_nowait()
@@ -1273,556 +1185,6 @@ def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock
                 print("[Checked: {0} / {1}] Reg {2} -> SKIP (Not found/Filtered)".format(current, total_tasks, reg_no))
             sys.stdout.flush()
 
-def manage_profiles(programs, sessions):
-    while True:
-        print("\n--- Managed Saved Batch Profiles ---")
-        profiles = batch_manager.profiles
-        
-        profile_names = sorted(list(profiles.keys()))
-        for i, name in enumerate(profile_names):
-            prof = profiles[name]
-            print("[{0}] {1} ({2} students)".format(i+1, name, len(prof.get("regs", []))))
-            
-        if not profiles:
-            print("(No profiles saved yet)")
-            
-        print("[i] Import Profiles from File")
-        print("[b] Back")
-        
-        choice = input_func("Select Choice: ").strip().lower()
-        if choice == 'b': return
-        
-        if choice == 'i':
-            # Global Import Logic (moved from sub-menu)
-            print("\n--- Import Profiles ---")
-            downloads_dir = "/storage/emulated/0/Download"
-            search_dirs = [SCRIPT_DIR]
-            if os.path.exists(downloads_dir): search_dirs.append(downloads_dir)
-            
-            files = []
-            for d in search_dirs:
-                if not os.path.exists(d): continue
-                for f in os.listdir(d):
-                    if f.startswith("ducmc_export_") and f.endswith(".json"):
-                        files.append(os.path.join(d, f))
-                        
-            if not files:
-                print("No 'ducmc_export_*.json' files found in Download or Script directory.")
-                continue
-            else:
-                for i, fpath in enumerate(files, 1):
-                    print("[{}] {}".format(i, os.path.basename(fpath)))
-                f_choice = input_func("Select file to import: ").strip()
-                try:
-                    f_idx = int(f_choice) - 1
-                    if 0 <= f_idx < len(files):
-                        with open(files[f_idx], 'r', encoding='utf-8') as f:
-                            imp_data = json.load(f)
-                        
-                        count = 0
-                        for name, data in imp_data.items():
-                            final_name = name
-                            if final_name in batch_manager.profiles:
-                                final_name = name + "_imported_" + time.strftime("%H%M%S")
-                            batch_manager.profiles[final_name] = data
-                            count += 1
-                        batch_manager.save_profiles()
-                        print("✅ Successfully imported {0} profiles.".format(count))
-                except Exception as e:
-                    print("❌ Import failed: {0}".format(e))
-                continue
-        try:
-            sel = int(choice) - 1
-            if 0 <= sel < len(profile_names):
-                p_name = profile_names[sel]
-                print("\nEditing: '{}'".format(p_name))
-                print("[1] Add Students")
-                print("[2] Remove Students")
-                print("[3] Delete Profile")
-                print("[4] Rename Profile")
-                print("[5] Export One/More Profiles")
-                print("[6] Import Profiles from File")
-                print("[7] Update Profile (Rescan Names/Sessions)")
-                print("[b] Cancel")
-                act = input_func("Choice: ").strip()
-                if act == '1':
-                    print("\n--- Discovery Mode: Add New Students ---")
-                    # Step 1: Input Session and Ranges
-                    p_data = batch_manager.profiles[p_name]
-                    saved_pro_id = p_data.get("pro_id")
-                    
-                    if saved_pro_id and saved_pro_id in programs:
-                        pro_id = saved_pro_id
-                        print("Auto-Matched Program: {}".format(programs[pro_id]))
-                    else:
-                        r = prompt_preloaded_program(programs)
-                        if r[0] == 'b': continue
-                        pro_id = r[0]
-                        batch_manager.update_batch_info(p_name, pro_id=pro_id)
-
-                    # Range inputs
-                    s_res = prompt_custom_session(sessions, "Main Batch Session")
-                    if s_res[0] == 'b': continue
-                    mb_sess_id = s_res[0]
-                    r_str = input_func("Range(s): ").strip()
-                    if r_str.lower() == 'b': continue
-                    mb_regs = parse_range(r_str)
-                    
-                    ra_tasks = []
-                    while True:
-                        print("\nAdditional Re-adds (Current: {})".format(len(ra_tasks)))
-                        r_str = input_func("Range (or Enter to scan): ").strip()
-                        if r_str.lower() == 'b': break
-                        if not r_str: break
-                        nr = parse_range(r_str)
-                        if not nr: continue
-                        ns_res = prompt_custom_session(sessions, "Session")
-                        if ns_res[0] == 'b': continue
-                        ra_tasks.extend([(r, ns_res[0]) for r in nr])
-                    
-                    discovery_tasks = [(r, mb_sess_id) for r in mb_regs] + ra_tasks
-                    if not discovery_tasks: continue
-                    
-                    # Step 2: Select Exam to scan against
-                    exams_cache = fetch_exams(pro_id)
-                    full_sess_str = sessions.get(mb_sess_id, "")
-                    e_res = handle_exam_selection(exams_cache, full_sess_str)
-                    if e_res[0] == 'b': continue
-                    exam_id = e_res[0]
-                    
-                    # Step 3: Fast Scan
-                    print("\nChecking {} students for new entries...".format(len(discovery_tasks)))
-                    discovered_items = []
-                    found_lock = threading.Lock()
-                    
-                    def discovery_worker():
-                        while True:
-                            try:
-                                reg, sess = q.get_nowait()
-                                retries = 0
-                                while retries < 3:
-                                    res, _ = fetch_student_result(reg, pro_id, sess, exam_id)
-                                    if res == "NETWORK_ERROR":
-                                        retries += 1
-                                        time.sleep(random.uniform(2.0, 5.0))
-                                        continue
-                                    if res and isinstance(res, dict) and 'GPA' in res:
-                                        with found_lock: discovered_items.append([int(reg), sess, res.get('Name', 'Unknown')])
-                                    break
-                                q.task_done()
-                            except queue.Empty: break
-                    
-                    q = queue.Queue()
-                    for t in discovery_tasks: q.put(t)
-                    threads = []
-                    for _ in range(min(30, len(discovery_tasks))):
-                        thr = threading.Thread(target=discovery_worker); thr.start(); threads.append(thr)
-                    for thr in threads: thr.join()
-                    
-                    # Filtering
-                    existing_regs = set()
-                    raw_exist = p_data.get("regs", [])
-                    for r_item in raw_exist:
-                        if isinstance(r_item, list): existing_regs.add(r_item[0])
-                        else: existing_regs.add(int(r_item))
-                    
-                    new_entries = [i for i in discovered_items if i[0] not in existing_regs]
-                    
-                    if new_entries:
-                        batch_manager.add_to_batch(p_name, new_entries)
-                        print("✅ Discovery complete! Added {} new students.".format(len(new_entries)))
-                    else:
-                        print("ℹ️ No new students found in these ranges.")
-                elif act == '2':
-                    print("\n--- Removal Mode ---")
-                    print("[1] Manual List Removal")
-                    print("[2] Smart Purge Scan (Remove students not found in an Exam)")
-                    rem_choice = input_func("Choice [1]: ").strip() or '1'
-                    
-                    if rem_choice == '1':
-                        inp = input_func("List to remove (Range or CSV): ").strip()
-                        regs = parse_range(inp)
-                        if regs: batch_manager.remove_from_batch(p_name, regs); print("Removed.")
-                    elif rem_choice == '2':
-                        print("\n--- Smart Purge: Auto-Remove Missing Students ---")
-                        p_data = batch_manager.profiles[p_name]
-                        saved_pro_id = p_data.get("pro_id")
-                        
-                        if saved_pro_id and saved_pro_id in programs:
-                            pro_id = saved_pro_id
-                            print("Auto-Matched Program: {}".format(programs[pro_id]))
-                        else:
-                            r = prompt_preloaded_program(programs)
-                            if r[0] == 'b': continue
-                            pro_id = r[0]
-                            batch_manager.update_batch_info(p_name, pro_id=pro_id)
-
-                        s_res = prompt_custom_session(sessions, "Purge Scan Session")
-                        if s_res[0] == 'b': continue
-                        mb_sess_id = s_res[0]
-                        r_str = input_func("Range(s) to check: ").strip()
-                        if r_str.lower() == 'b': continue
-                        mb_regs = parse_range(r_str)
-                        
-                        ra_tasks = []
-                        while True:
-                            print("\nAdditional Ranges (Current: {})".format(len(ra_tasks)))
-                            r_str = input_func("Range (or Enter to scan): ").strip()
-                            if r_str.lower() == 'b': break
-                            if not r_str: break
-                            nr = parse_range(r_str)
-                            if not nr: continue
-                            ns_res = prompt_custom_session(sessions, "Session")
-                            if ns_res[0] == 'b': continue
-                            ra_tasks.extend([(r, ns_res[0]) for r in nr])
-                        
-                        purge_tasks = [(r, mb_sess_id) for r in mb_regs] + ra_tasks
-                        if not purge_tasks: continue
-                        
-                        exams_cache = fetch_exams(pro_id)
-                        full_sess_str = sessions.get(mb_sess_id, "")
-                        e_res = handle_exam_selection(exams_cache, full_sess_str)
-                        if e_res[0] == 'b': continue
-                        exam_id = e_res[0]
-                        
-                        print("\nVerifying {} students for purge...".format(len(purge_tasks)))
-                        missing_regs = []
-                        missing_lock = threading.Lock()
-                        
-                        def purge_worker():
-                            while True:
-                                try:
-                                    reg, sess = q.get_nowait()
-                                    retries = 0
-                                    while retries < 3:
-                                        res, _ = fetch_student_result(reg, pro_id, sess, exam_id)
-                                        if res == "NETWORK_ERROR" or res is None:
-                                            retries += 1
-                                            time.sleep(random.uniform(2.0, 5.0))
-                                            continue
-                                        # Fix: Only purge if definitively 'NOT_FOUND'
-                                        if res == "NOT_FOUND":
-                                            with missing_lock: missing_regs.append(int(reg))
-                                        break
-                                    q.task_done()
-                                except queue.Empty: break
-                        
-                        q = queue.Queue()
-                        for t in purge_tasks: q.put(t)
-                        threads = []
-                        for _ in range(min(30, len(purge_tasks))):
-                            thr = threading.Thread(target=purge_worker)
-                            thr.start(); threads.append(thr)
-                        for thr in threads: thr.join()
-                        if missing_regs:
-                            raw_regs = p_data.get("regs", [])
-                            if raw_regs and isinstance(raw_regs[0], (list, tuple)):
-                                batch_regs = set([item[0] for item in raw_regs])
-                            else:
-                                batch_regs = set(raw_regs)
-                                
-                            overlap = [r for r in missing_regs if r in batch_regs]
-                            if not overlap:
-                                print("\nPurge Impact: None.")
-                            else:
-                                print("\n[ Purge Impact: {} students ]".format(len(overlap)))
-                                if input_func("Type 'PURGE': ").strip() == 'PURGE':
-                                    batch_manager.remove_from_batch(p_name, overlap)
-                                    print("✅ Successfully purged.")
-                                else: print("Cancelled.")
-                        else:
-                            print("ℹ️ All students in these ranges participated in the exam. Nothing to remove.")
-                elif act == '3':
-                    if input_func("Type 'DELETE': ").strip() == 'DELETE':
-                        batch_manager.delete_batch(p_name); print("Deleted.")
-                elif act == '4':
-                    nn = input_func("New name: ").strip()
-                    if nn:
-                        batch_manager.profiles[nn] = batch_manager.profiles.pop(p_name)
-                        batch_manager.save_profiles()
-                        print("Renamed.")
-                elif act == '7':
-                    print("\n--- Update Profile: Rescan Names & Sessions ---")
-                    p_data = batch_manager.profiles[p_name]
-                    current_regs = p_data.get("regs", [])
-                    if not current_regs:
-                        print("Profile is empty."); continue
-                        
-                    saved_pro_id = p_data.get("pro_id")
-                    if saved_pro_id and saved_pro_id in programs:
-                        pro_id = saved_pro_id
-                        print("Auto-Matched Program: {}".format(programs[pro_id]))
-                    else:
-                        r = prompt_preloaded_program(programs)
-                        if r[0] == 'b': continue
-                        pro_id = r[0]
-                        batch_manager.update_batch_info(p_name, pro_id=pro_id)
-                    
-                    exams_cache = fetch_exams(pro_id)
-                    profile_sess_name = "Any"
-                    saved_sess_id = p_data.get("sess_id")
-                    if saved_sess_id and saved_sess_id in sessions:
-                        profile_sess_name = sessions[saved_sess_id]
-                    
-                    e_res = handle_exam_selection(exams_cache, profile_sess_name)
-                    if e_res[0] == 'b': continue
-                    exam_id = e_res[0]
-                    
-                    scan_tasks = []
-                    for item in current_regs:
-                        if isinstance(item, list):
-                            reg = item[0]
-                            sess = item[1]
-                            name = item[2] if len(item) > 2 else "Unknown"
-                            scan_tasks.append((reg, sess, name))
-                        else:
-                            scan_tasks.append((item, "AUTO", "Unknown"))
-                    
-                    print("\nRescanning {} students...".format(len(scan_tasks)))
-                    updated_results = []
-                    res_lock = threading.Lock()
-                    
-                    def rescan_worker():
-                        global last_successful_session, global_backoff_until
-                        while True:
-                            try:
-                                reg, sess, old_name = q.get_nowait()
-                                
-                                # Natural jitter
-                                time.sleep(random.uniform(0.1, 0.5))
-                                
-                                # Adaptive Jitter/Backoff check
-                                with get_stealth_lock():
-                                    if time.time() < global_backoff_until:
-                                        time.sleep(random.uniform(3.0, 7.0))
-                                
-                                sessions_to_try = [sess]
-                                if sess == "AUTO":
-                                    sessions_to_try = []
-                                    with get_stealth_lock():
-                                        if last_successful_session:
-                                            sessions_to_try.append(last_successful_session)
-                                    
-                                    if sessions:
-                                        all_ids = sorted(list(sessions.keys()), reverse=True)
-                                        sessions_to_try.extend([s for s in all_ids if s not in sessions_to_try])
-                                
-                                found_res = None
-                                for s in sessions_to_try:
-                                    retries = 0
-                                    while retries < 3:
-                                        # Global backoff check within retry loop
-                                        if time.time() < global_backoff_until:
-                                            time.sleep(random.uniform(2.0, 5.0))
-                                            
-                                        res, _ = fetch_student_result(reg, pro_id, s, exam_id)
-                                        
-                                        if res == "NETWORK_ERROR":
-                                            retries += 1
-                                            with get_stealth_lock():
-                                                global_backoff_until = time.time() + 15.0
-                                            time.sleep(random.uniform(10.0, 15.0))
-                                            continue
-                                            
-                                        if res and isinstance(res, dict):
-                                            found_res = [int(reg), res.get('_sess_id', s), res.get('Name', old_name)]
-                                            # Update Session Pin
-                                            if sess == "AUTO":
-                                                with get_stealth_lock():
-                                                    last_successful_session = s
-                                        break
-                                    if found_res: break
-                                    
-                                with res_lock:
-                                    if found_res: updated_results.append(found_res)
-                                    else: updated_results.append([int(reg), sess, old_name])
-                                q.task_done()
-                            except queue.Empty: break
-                    
-                    q = queue.Queue()
-                    for t in scan_tasks: q.put(t)
-                    
-                    # Concurrency Control: Restored to 15 threads
-                    thread_count = min(15, len(scan_tasks))
-                    threads = []
-                    for _ in range(thread_count):
-                        thr = threading.Thread(target=rescan_worker); thr.start(); threads.append(thr)
-                    for thr in threads: thr.join()
-                    
-                    if updated_results:
-                        batch_manager.profiles[p_name]["regs"] = sorted(updated_results, key=lambda x: x[0])
-                        batch_manager.save_profiles()
-                        print("✅ Process complete! Updated names/sessions for {} students.".format(len(updated_results)))
-                elif act == '5':
-                    # Export Logic
-                    print("\n--- Export Profiles ---")
-                    print("[1] Export THIS profile ('{}')".format(p_name))
-                    print("[2] Export ALL profiles")
-                    print("[3] Select multiple profiles to export")
-                    ex_choice = input_func("Choice [1]: ").strip() or '1'
-                    
-                    to_export = {}
-                    if ex_choice == '1':
-                        to_export[p_name] = batch_manager.profiles[p_name]
-                    elif ex_choice == '2':
-                        to_export = batch_manager.profiles
-                    elif ex_choice == '3':
-                        print("\nAvailable Profiles:")
-                        p_list = sorted(list(batch_manager.profiles.keys()))
-                        for i, n in enumerate(p_list, 1):
-                            print("[{}] {}".format(i, n))
-                        idx_str = input_func("Enter numbers (e.g. 1,3,5-7): ").strip()
-                        idxs = parse_range(idx_str)
-                        for idx in idxs:
-                            if 1 <= idx <= len(p_list):
-                                name = p_list[idx-1]
-                                to_export[name] = batch_manager.profiles[name]
-                    
-                    if to_export:
-                        ts = time.strftime("%Y%m%d_%H%M%S")
-                        fname = "ducmc_export_{}.json".format(ts)
-                        downloads_dir = "/storage/emulated/0/Download"
-                        export_dir = downloads_dir if os.path.exists(downloads_dir) else SCRIPT_DIR
-                        fpath = os.path.join(export_dir, fname)
-                        try:
-                            with open(fpath, 'w', encoding='utf-8') as f:
-                                json.dump(to_export, f, indent=4)
-                            print("✅ Exported {} profiles to: {}".format(len(to_export), fpath))
-                        except Exception as e:
-                            print("❌ Export failed: {}".format(e))
-                
-                elif act == '6':
-                    print("This option is now at the top level menu.")
-        except ValueError:
-            pass
-
-def hidden_menu_handler(programs, sessions):
-    print("\n" + "="*40)
-    print("             🌟 ACADEMIC TRANSCRIPT 🌟")
-    print("="*40)
-    
-    if not batch_manager.profiles:
-        print("❌ No profiles found. Capture some results first!"); return
-        
-    p_names = sorted(list(batch_manager.profiles.keys()))
-    for i, n in enumerate(p_names, 1):
-        print("[{}] {}".format(i, n))
-    
-    try:
-        c_str = input_func("Select Profile: ").strip()
-        if not c_str: return
-        choice = int(c_str) - 1
-        if not (0 <= choice < len(p_names)): return
-        p_name = p_names[choice]
-        p_data = batch_manager.profiles[p_name]
-        pro_id = p_data.get("pro_id")
-        
-        if not pro_id:
-            res = prompt_preloaded_program(programs)
-            if res[0] == 'b': return
-            pro_id = res[0]
-            batch_manager.update_batch_info(p_name, pro_id=pro_id)
-
-        raw_regs = p_data.get("regs", [])
-        if not raw_regs: print("Profile is empty."); return
-        
-        formatted = []
-        for item in raw_regs:
-            if not isinstance(item, list): formatted.append([int(item), "AUTO", "Unknown"])
-            elif len(item) == 2: formatted.append([int(item[0]), item[1], "Unknown"])
-            else: formatted.append([int(item[0]), item[1], item[2]])
-            
-        # Determine main session (Priority: saved sess_id > most frequent)
-        profile_main_sess = p_data.get("sess_id")
-        if profile_main_sess and profile_main_sess in sessions:
-            main_sess = profile_main_sess
-        else:
-            sess_counts = collections.Counter([x[1] for x in formatted if x[1] != "AUTO"])
-            main_sess = sess_counts.most_common(1)[0][0] if sess_counts else "AUTO"
-        
-        main_batch = sorted([x for x in formatted if x[1] == main_sess or x[1] == "AUTO"], key=lambda x: x[0])
-        readds = sorted([x for x in formatted if x[1] != main_sess and x[1] != "AUTO"], key=lambda x: (x[1], x[0]))
-        all_sorted = main_batch + readds
-        
-        print("\n--- Student Directory [{}] ---".format(p_name))
-        for i, (r, s, n) in enumerate(all_sorted, 1):
-            s_str = str(s)
-            ms_str = str(main_sess)
-            if s_str == ms_str or s_str == "AUTO":
-                tag = "[Main]"
-            else:
-                s_name = sessions.get(s_str, s_str)
-                # Extract year (e.g., 2021-2022 -> 21)
-                y_match = re.search(r"20(\d{2})", s_name)
-                y_suffix = y_match.group(1) if y_match else s_str
-                tag = "[Readd:{}]".format(y_suffix)
-                
-            print("{:2}. {:20} (Reg: {}) {}".format(i, n[:20], r, tag))
-            
-        s_choice = int(input_func("\nSelect Student: ").strip()) - 1
-        if not (0 <= s_choice < len(all_sorted)): return
-        
-        target_student = all_sorted[s_choice]
-        reg_no, sess_id, st_name = target_student
-        
-        print("\n--- Options for {} ---".format(st_name))
-        print("[1] Single Semester Result")
-        print("[2] Full Academic History (Exhaustive)")
-        opt = input_func("Choice [1]: ").strip() or '1'
-        
-        exams_cache = fetch_exams(pro_id)
-        
-        if opt == '1':
-            e_res = handle_exam_selection(exams_cache, sessions.get(sess_id, ""))
-            if e_res[0] == 'b': return
-            exam_id, exam_name = e_res[0], e_res[1]
-            
-            print("\n🔍 Scanning for {}...".format(st_name))
-            res, _ = fetch_student_result(reg_no, pro_id, sess_id, exam_id)
-            if not res or res == "NETWORK_ERROR" or res == "NOT_FOUND":
-                print("❌ Not found."); return
-            generate_transcript_report([res], exam_name, st_name)
-            
-        elif opt == '2':
-            print("\n⏳ Exhaustive Scan... (May take 1 min)")
-            history = []
-            all_exam_ids = sorted(list(exams_cache.keys()), reverse=True)
-            q = queue.Queue()
-            for eid in all_exam_ids: q.put(eid)
-            h_lock = threading.Lock()
-            def history_worker():
-                while True:
-                    try: eid = q.get_nowait()
-                    except queue.Empty: break
-                    
-                    # Jitter
-                    time.sleep(random.uniform(0.1, 0.4))
-                    
-                    s_to_try = [sess_id] if sess_id != "AUTO" else sorted(list(sessions.keys()), reverse=True)
-                    for tsid in s_to_try:
-                        time.sleep(random.uniform(0.05, 0.15))
-                        res, _ = fetch_student_result(reg_no, pro_id, tsid, eid)
-                        if res and isinstance(res, dict) and (res.get('GPA', res.get('SGPA', '-')) != '-' or res.get('Subjects')):
-                            with h_lock:
-                                res['_exam_name'] = exams_cache[eid]
-                                history.append(res)
-                            break
-                    print(".", end="", flush=True)
-            threads = []
-            for _ in range(15):
-                t = threading.Thread(target=history_worker)
-                t.daemon = True; t.start(); threads.append(t)
-            for t in threads: t.join()
-            
-            if not history: print("\n❌ No history found."); return
-            history.sort(key=lambda x: str(x.get('_exam_name', '')), reverse=False)
-            print("\n✅ Found {} records.".format(len(history)))
-            generate_transcript_report(history, "Academic History", st_name)
-            
-    except Exception as e:
-        print("Error: {}".format(e))
-        return
-            
 def parse_exam_semester_sort_key(record):
     """
     Chronologically sort exams from 1st Year 1st Sem to 4th Year 2nd Sem,
@@ -1868,122 +1230,18 @@ def generate_retake_report(results, exam_name, return_html=False):
     (same CSS as generate_transcript_report). Each student gets their own section.
     Shows 'No participants' message when results list is empty.
     """
-    import datetime
-    bd_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)
-    timestamp_str = bd_time.strftime("%Y-%m-%d %H:%M:%S")
-
-    css = """
-    #cli-retake-root {
-        background-color: transparent !important;
-        color: #000000 !important;
-        font-family: 'Times New Roman', Times, 'Georgia', serif !important;
-        line-height: 1.5 !important;
-        margin: 0 !important;
-        padding: 10px 0 !important;
-    }
+    timestamp_str = _bd_timestamp()
+    css = _report_css(
+        "cli-retake-root",
+        extra_css="""
     #cli-retake-root .container { max-width: 920px !important; margin: 0 auto !important; }
-    #cli-retake-root .report-block {
-        background: #ffffff !important;
-        color: #000000 !important;
-        padding: 30px 35px !important;
-        border-radius: 0px !important;
-        margin-bottom: 30px !important;
-        border: 1px solid #000000 !important;
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25) !important;
-        display: block !important;
-        box-sizing: border-box !important;
-    }
-    #cli-retake-root .title-section {
-        text-align: center !important;
-        margin-bottom: 22px !important;
-        border-bottom: 2px solid #000000 !important;
-        padding-bottom: 14px !important;
-    }
-    #cli-retake-root h1 {
-        color: #000000 !important;
-        font-size: 24px !important;
-        font-weight: 800 !important;
-        margin: 0 0 4px 0 !important;
-        text-transform: uppercase !important;
-        letter-spacing: 1.5px !important;
-        font-family: 'Times New Roman', serif !important;
-    }
-    #cli-retake-root .summary-text {
-        font-size: 13px !important;
-        font-weight: 600 !important;
-        color: #333333 !important;
-        letter-spacing: 0.5px !important;
-    }
-    #cli-retake-root h2 {
-        color: #000000 !important;
-        font-size: 17px !important;
-        font-weight: 700 !important;
-        margin: 22px 0 8px 0 !important;
-        border-left: 5px solid #000000 !important;
-        padding-left: 12px !important;
-        font-family: 'Times New Roman', serif !important;
-    }
-    #cli-retake-root .no-participants {
-        text-align: center !important;
-        font-size: 15px !important;
-        color: #555555 !important;
-        font-style: italic !important;
-        padding: 30px 0 !important;
-    }
-    #cli-retake-root table {
-        width: 100% !important;
-        border-collapse: collapse !important;
-        font-size: 13.5px !important;
-        margin-bottom: 8px !important;
-        background: #ffffff !important;
-        border: 1px solid #000000 !important;
-    }
-    #cli-retake-root th {
-        background: #f4f4f4 !important;
-        color: #000000 !important;
-        font-weight: 700 !important;
-        text-align: center !important;
-        text-transform: uppercase !important;
-        font-size: 12.5px !important;
-        letter-spacing: 0.8px !important;
-        padding: 8px 10px !important;
-        border: 1px solid #000000 !important;
-    }
-    #cli-retake-root td {
-        padding: 8px 10px !important;
-        text-align: left !important;
-        border: 1px solid #000000 !important;
-        color: #000000 !important;
-        background: #ffffff !important;
-    }
-    #cli-retake-root tr:nth-child(even) td { background: #fafafa !important; }
-    #cli-retake-root td.col-code {
-        font-weight: 700 !important;
-        color: #000000 !important;
-        font-family: 'Courier New', monospace !important;
-        font-size: 13px !important;
-        width: 120px !important;
-    }
-    #cli-retake-root td.col-grade {
-        font-weight: 700 !important;
-        color: #000000 !important;
-        width: 70px !important;
-        text-align: center !important;
-    }
-    #cli-retake-root td.col-gp {
-        font-weight: 700 !important;
-        color: #000000 !important;
-        width: 70px !important;
-        text-align: center !important;
-    }
-    #cli-retake-root .summary-row {
-        font-size: 13px !important;
-        font-weight: 700 !important;
-        color: #000000 !important;
-        margin-top: 4px !important;
-        padding: 4px 0 14px 0 !important;
-    }
-    """
+    #cli-retake-root .no-participants { text-align: center !important; font-size: 15px !important; color: #555555 !important; font-style: italic !important; padding: 30px 0 !important; }
+    #cli-retake-root td.col-code { font-weight: 700 !important; color: #000000 !important; font-family: 'Courier New', monospace !important; font-size: 13px !important; width: 120px !important; }
+    #cli-retake-root td.col-grade { font-weight: 700 !important; color: #000000 !important; width: 70px !important; text-align: center !important; }
+    #cli-retake-root td.col-gp { font-weight: 700 !important; color: #000000 !important; width: 70px !important; text-align: center !important; }
+    #cli-retake-root .summary-row { font-size: 13px !important; font-weight: 700 !important; color: #000000 !important; margin-top: 4px !important; padding: 4px 0 14px 0 !important; }
+        """,
+    )
 
     html = "<div id='cli-retake-root'><style>" + css + "</style><div class='container'><div class='report-block'>"
     html += "<div class='title-section'>"
@@ -2017,8 +1275,6 @@ def generate_retake_report(results, exam_name, return_html=False):
                 html += "<div class='summary-row'>Result: <b>{}</b></div>".format(overall)
 
     html += "</div></div></div>"
-    if return_html:
-        return html
     return html
 
 
@@ -2087,131 +1343,19 @@ def generate_transcript_report(records, title, name, return_html=False):
     if records:
         records.sort(key=parse_exam_semester_sort_key)
         
-    css = """
-    #cli-transcript-root { 
-        background-color: transparent !important;
-        color: #000000 !important;
-        font-family: 'Times New Roman', Times, 'Georgia', serif !important;
-        line-height: 1.5 !important;
-        margin: 0 !important;
-        padding: 10px 0 !important;
-    }
-    #cli-transcript-root .transcript-paper {
-        max-width: 920px !important;
-        margin: 0 auto !important;
-    }
-    #cli-transcript-root .report-block { 
-        background: #ffffff !important;
-        color: #000000 !important;
-        padding: 30px 35px !important;
-        border-radius: 0px !important;
-        margin-bottom: 30px !important;
-        border: 1px solid #000000 !important;
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25) !important;
-        display: block !important;
-        box-sizing: border-box !important;
-    }
-    #cli-transcript-root .title-section { 
-        text-align: center !important; 
-        margin-bottom: 22px !important; 
-        border-bottom: 2px solid #000000 !important; 
-        padding-bottom: 14px !important; 
-    }
-    #cli-transcript-root h1 { 
-        color: #000000 !important; 
-        font-size: 24px !important; 
-        font-weight: 800 !important; 
-        margin: 0 0 4px 0 !important; 
-        text-transform: uppercase !important; 
-        letter-spacing: 1.5px !important; 
-        font-family: 'Times New Roman', serif !important; 
-    }
-    #cli-transcript-root .summary-text { 
-        font-size: 13px !important; 
-        font-weight: 600 !important; 
-        color: #333333 !important; 
-        letter-spacing: 0.5px !important; 
-    }
-    #cli-transcript-root h2 { 
-        color: #000000 !important; 
-        font-size: 17px !important; 
-        font-weight: 700 !important; 
-        margin: 22px 0 8px 0 !important; 
-        border-left: 5px solid #000000 !important; 
-        padding-left: 12px !important; 
-        font-family: 'Times New Roman', serif !important;
-    }
-    #cli-transcript-root .pub-date-text { 
-        font-size: 13px !important;
-        font-weight: normal !important;
-        color: #333333 !important;
-        font-style: italic !important;
-    }
-    #cli-transcript-root .exam-type-tag {
-        font-size: 12px !important;
-        font-weight: 700 !important;
-        color: #333333 !important;
-        font-style: italic !important;
-    }
-    #cli-transcript-root table { 
-        width: 100% !important; 
-        border-collapse: collapse !important; 
-        font-size: 13.5px !important; 
-        margin-bottom: 8px !important; 
-        background: #ffffff !important; 
-        border: 1px solid #000000 !important; 
-    }
-    #cli-transcript-root th { 
-        background: #f4f4f4 !important; 
-        color: #000000 !important; 
-        font-weight: 700 !important; 
-        text-align: center !important; 
-        text-transform: uppercase !important; 
-        font-size: 12.5px !important; 
-        letter-spacing: 0.8px !important; 
-        padding: 8px 10px !important; 
-        border: 1px solid #000000 !important; 
-    }
-    #cli-transcript-root td { 
-        padding: 8px 10px !important; 
-        text-align: left !important; 
-        border: 1px solid #000000 !important; 
-        color: #000000 !important; 
-        background: #ffffff !important; 
-    }
-    #cli-transcript-root tr:nth-child(even) td { 
-        background: #fafafa !important; 
-    }
-    #cli-transcript-root td.col-code { 
-        font-weight: 700 !important; 
-        color: #000000 !important; 
-        font-family: 'Courier New', monospace !important;
-        font-size: 13px !important; 
-        width: 120px !important; 
-    }
-    #cli-transcript-root td.col-grade { 
-        font-weight: 700 !important; 
-        color: #000000 !important; 
-        width: 70px !important; 
-        text-align: center !important;
-    }
-    #cli-transcript-root td.col-gp { 
-        font-weight: 700 !important; 
-        color: #000000 !important; 
-        width: 70px !important; 
-        text-align: center !important;
-    }
-    #cli-transcript-root .summary-row { 
-        font-size: 13px !important; 
-        font-weight: 700 !important; 
-        color: #000000 !important; 
-        margin-top: 4px !important;
-        padding: 4px 0 14px 0 !important;
-    }
-    """
-    import datetime
-    bd_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=6)
-    timestamp_str = bd_time.strftime("%Y-%m-%d %H:%M:%S")
+    css = _report_css(
+        "cli-transcript-root",
+        extra_css="""
+    #cli-transcript-root .transcript-paper { max-width: 920px !important; margin: 0 auto !important; }
+    #cli-transcript-root .pub-date-text { font-size: 13px !important; font-weight: normal !important; color: #333333 !important; font-style: italic !important; }
+    #cli-transcript-root .exam-type-tag { font-size: 12px !important; font-weight: 700 !important; color: #333333 !important; font-style: italic !important; }
+    #cli-transcript-root td.col-code { font-weight: 700 !important; color: #000000 !important; font-family: 'Courier New', monospace !important; font-size: 13px !important; width: 120px !important; }
+    #cli-transcript-root td.col-grade { font-weight: 700 !important; color: #000000 !important; width: 70px !important; text-align: center !important; }
+    #cli-transcript-root td.col-gp { font-weight: 700 !important; color: #000000 !important; width: 70px !important; text-align: center !important; }
+    #cli-transcript-root .summary-row { font-size: 13px !important; font-weight: 700 !important; color: #000000 !important; margin-top: 4px !important; padding: 4px 0 14px 0 !important; }
+        """,
+    )
+    timestamp_str = _bd_timestamp()
 
     css_wrapped = "<div id='cli-transcript-root'><style>" + css + "</style><div class='transcript-paper'>"
 
@@ -2261,320 +1405,4 @@ def generate_transcript_report(records, title, name, return_html=False):
 
     html += "</div>"  # close report-block
     html += "</div></div>"  # close transcript-paper and cli-transcript-root
-    if return_html: return html
-        
-    html += "</div>" # Close cli-transcript-root
-    if return_html: return html
-    
-    # Wrap in standard HTML for saving to file
-    html_file = f"<html><head><meta charset='utf-8'><title>Student Record - {name}</title></head><body>{html}</body></html>"
-
-    fname = "Student_Record_{}_{}.html".format(name.replace(" ", "_"), time.strftime("%H%M%S"))
-    downloads_dir = "/storage/emulated/0/Download"
-    fpath = os.path.join(downloads_dir if os.path.exists(downloads_dir) else SCRIPT_DIR, fname)
-    with open(fpath, "w", encoding="utf-8") as f: f.write(html_file)
-    print("\n✅ Document saved: {}".format(fpath))
-    
-    try:
-        os.chdir(os.path.dirname(fpath))
-        import http.server, socketserver
-        class SilentH(http.server.SimpleHTTPRequestHandler):
-            def log_message(self, *args): pass
-        server = socketserver.TCPServer(("0.0.0.0", 0), SilentH)
-        port = server.server_address[1]
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        # Resilient Viewer using native webbrowser (best for Pydroid 3)
-        url = "http://localhost:{}/{}".format(port, urllib_parse.quote(os.path.basename(fpath)))
-        print("\n🔗 Web Viewer active at: {}".format(url))
-        print("💡 If it doesn't open automatically, you can open it manually from your Downloads folder.")
-        
-        # Give the server thread a moment to bind
-        time.sleep(0.5)
-        
-        try: 
-            import webbrowser
-            # On Android, webbrowser.open can sometimes be finicky 
-            # if called too soon or with localhost vs 127.0.0.1
-            webbrowser.open(url)
-        except:
-            # Fallback to am start if webbrowser fails
-            try:
-                with open(os.devnull, 'w') as fnull:
-                    subprocess.call(["am", "start", "--user", "0", "-a", "android.intent.action.VIEW", "-t", "text/html", "-d", url], stdout=fnull, stderr=fnull)
-            except: pass
-            
-        input_func("\nPress Enter to stop viewer...")
-        server.shutdown()
-        os.chdir(ORIGINAL_DIR)
-    except: pass
-
-def create_manual_batch(programs, sessions):
-    """Creates a provisional batch using standard naming convention."""
-    print("\n=== Create Manual Batch (Provisional) ===")
-    print("Creates a batch WITHOUT portal contact.")
-    print("Auto-promoted when results are published.\n")
-    
-    # 1. Program selection (reuse existing prompt)
-    res = prompt_preloaded_program(programs)
-    if res[0] == 'b': return
-    pro_id, pro_name = res
-    
-    # 2. Session selection
-    s_res = prompt_custom_session(sessions, "Batch Session")
-    if s_res[0] == 'b': return
-    sess_id = s_res[0]
-    
-    # 3. Registration range
-    r_str = input_func("Registration Range(s): ").strip()
-    if r_str.lower() == 'b': return
-    regs = parse_range(r_str)
-    if not regs:
-        print("❌ Invalid range.")
-        return
-    regs = list(dict.fromkeys(regs))
-    
-    # 4. Profile name — enforce standard naming convention
-    try:
-        import database as db
-    except ImportError:
-        pass
-    while True:
-        p_name = input_func("Batch Profile Name (e.g. 'cse 12'): ").strip()
-        if not p_name: return
-        # Validate format: dept_prefix + space + batch_number
-        parts = p_name.lower().split()
-        is_valid_format = False
-        if len(parts) >= 2 and parts[0] in ('cse', 'eee', 'civil'):
-            try:
-                int(parts[1])
-                is_valid_format = True
-            except ValueError:
-                pass
-        
-        if not is_valid_format:
-            print("❌ Must follow format: 'cse 12', 'eee 12', 'civil 12'")
-            continue
-        
-        if db.profile_exists(p_name.lower().strip()):
-            print("Profile already exists")
-            continue
-        break
-    
-    # 5. Save to SQLite (V2 branch)
-    db.save_provisional_profile(p_name, pro_id, sess_id, [(r,) for r in regs])
-    
-    # 6. Save to saved_profiles.json (Main branch)
-    batch_manager.save_provisional_to_json(p_name, pro_id, sess_id, regs)
-    
-    print(f"\n✅ Provisional batch '{p_name}' created with {len(regs)} students.")
-    print("   Names: 'Unknown' (auto-populated when results are published)")
-    print("   Readds: Auto-detected from senior batches on first exam scan")
-    print("   Promotion: Automatic when exam monitor detects published results")
-
-def main():
-    print("Welcome tob FEC result finder")
-    programs, sessions = fetch_programs_and_sessions()
-    if not programs or not sessions: print("Connectivity error: Please check your internet connection."); return
-        
-    state, pro_id, pro_name = 0, None, None
-    exam_id, exam_name = None, None
-    mb_regs, mb_sess_id = [], None
-    ra_tasks = []
-    exams_cache = {}
-    tasks = []
-    active_profile_name = None
-    target_college = "faridpur engineering college"
-
-    while state < 7:
-        if state == 0:
-            print("\n--- Primary Input Source ---")
-            print("[1] Manual ID Ranges")
-            print("[2] Load Saved Batch Profile")
-            p_count = len(batch_manager.profiles)
-            print("    - Found {0} profiles.".format(p_count))
-            print("[3] Manage Saved Profiles (Update / Delete / Export)")
-            print("[4] Create Manual Batch (No Portal Required)")
-            choice = input_func("Choice [1]: ").strip()
-            if not choice:
-                state = 1
-            elif choice == '!':
-                hidden_menu_handler(programs, sessions)
-                continue
-            elif choice == '1':
-                state = 1
-            elif choice == '2':
-                if not batch_manager.profiles: print("No profiles found."); continue
-                # List profiles
-                p_names = sorted(list(batch_manager.profiles.keys()))
-                for i, n in enumerate(p_names, 1):
-                    p_reg_count = len(batch_manager.profiles[n].get("regs", []))
-                    print("[{}] {} ({} students)".format(i, n, p_reg_count))
-                sel = input_func("Select: ").strip()
-                if sel.lower() == 'b': continue
-                try:
-                    idx = int(sel) - 1
-                    if 0 <= idx < len(p_names):
-                        active_profile_name = p_names[idx]
-                        p_data = batch_manager.profiles[active_profile_name]
-                        pro_id = p_data.get("pro_id")
-                        mb_regs_raw = p_data.get("regs", [])
-                        tasks = []
-                        for item in mb_regs_raw:
-                            if isinstance(item, list): tasks.append((item[0], item[1]))
-                            else: tasks.append((item, "AUTO"))
-                        
-                        if pro_id:
-                            print("\nAuto-Loading Program: {}".format(programs.get(pro_id, pro_id)))
-                            mb_sess_id = p_data.get("sess_id")
-                            
-                            # Use ONLY 'Main' students for the probe verification (strict)
-                            probe_regs = [int(r[0]) for r in mb_regs_raw if str(r[1]) == str(mb_sess_id)][:5]
-                            
-                            # Full list for task scanning
-                            mb_regs = []
-                            for item in mb_regs_raw:
-                                if isinstance(item, list): mb_regs.append(int(item[0]))
-                                else: mb_regs.append(int(item))
-                            
-                            exams_cache = fetch_exams(pro_id)
-                            state = 5
-                        else: state = 1
-                except: pass
-            elif choice == '3': manage_profiles(programs, sessions); continue
-            elif choice == '4': create_manual_batch(programs, sessions); continue
-            else: state = 1
-                   
-        elif state == 1: # Program
-            res = prompt_preloaded_program(programs)
-            if res[0] == 'b': state = 0; continue
-            pro_id, pro_name = res
-            exams_cache = fetch_exams(pro_id)
-            state = 2
-            
-        elif state == 2: # Main Session & Range
-            s_res = prompt_custom_session(sessions, "Main Batch Session")
-            if s_res[0] == 'b': state = 1; continue
-            mb_sess_id = s_res[0]
-            r_str = input_func("Range(s): ").strip()
-            if r_str.lower() == 'b': state = 1; continue
-            mb_regs = parse_range(r_str)
-            if not mb_regs: continue
-            if active_profile_name: batch_manager.update_batch_info(active_profile_name, sess_id=mb_sess_id)
-            state = 3
-            
-        elif state == 3: # Re-add Loop
-            print("\n--- Additional Re-adds (Total: {}) ---".format(len(mb_regs) + len(ra_tasks)))
-            r_str = input_func("Range (or Enter): ").strip()
-            if r_str.lower() == 'b': ra_tasks = []; state = 2; continue
-            if not r_str:
-                tasks = [(r, mb_sess_id) for r in mb_regs] + ra_tasks
-                state = 5; continue
-            nr = parse_range(r_str)
-            if not nr: continue
-            ns_res = prompt_custom_session(sessions, "Session")
-            if ns_res[0] == 'b': continue
-            ra_tasks.extend([(r, ns_res[0]) for r in nr])
-            
-        elif state == 5: # Categorized Selection
-            full_sess_str = sessions.get(mb_sess_id, "")
-            e_res = handle_exam_selection(exams_cache, full_sess_str, probe_regs, pro_id)
-            if e_res[0] == 'b': state = 0; continue
-            exam_id, exam_name = e_res[0], e_res[1]
-            state = 7
-
-    if not tasks: return
-
-    # Synchronization primitives for multi-threading
-    results_lock = threading.Lock()
-    print_lock = threading.Lock()
-    completed_tasks = [0]
-    all_results = []
-    print("\nScanning {0} students (Optimized Safe Mode)...".format(len(tasks)))
-            
-    task_queue = queue.Queue()
-    for t in tasks: task_queue.put(t)
-    num_threads = min(5, len(tasks))
-    
-    threads = []
-    for _ in range(num_threads):
-        # Micro-stagger for startup
-        time.sleep(random.uniform(0.05, 0.15))
-        t = threading.Thread(target=worker_thread, args=(task_queue, pro_id, exam_id, all_results, results_lock, print_lock, len(tasks), completed_tasks, target_college, sessions))
-        t.daemon = True; t.start(); threads.append(t)
-    for t in threads: t.join()
-    
-    if not all_results:
-        print("\n❌ No results found. (No profile to save)")
-        return
-    
-    clean_exam_name = "".join([c if c.isalnum() else "_" for c in str(exam_name)])[:50]
-    timestamp = time.strftime("%Y%m%d_%H%M%S")
-    fname = "Results_{0}_{1}.html".format(clean_exam_name, timestamp)
-    downloads_dir = "/storage/emulated/0/Download"
-    fpath = os.path.join(downloads_dir if os.path.exists(downloads_dir) else SCRIPT_DIR, fname)
-    
-    with open(fpath, "w", encoding="utf-8") as f: f.write(generate_html_report(all_results, exam_name))
-    print("\n✅ Saved to: {0}".format(fpath))
-    
-    server_running = False
-    print("\n🚀 Opening in browser...")
-    try:
-        # Change to the report directory ONLY for the server scope
-        os.chdir(os.path.dirname(fpath))
-        import http.server, socketserver
-        class SilentHandler(http.server.SimpleHTTPRequestHandler):
-            def log_message(self, format, *args): pass
-            def do_GET(self):
-                # Robustness: If they access root '/' or the filename is slightly off, serve the report
-                if self.path == '/' or self.path == '/{}'.format(urllib_parse.quote(fname)):
-                    self.path = '/{}'.format(fname)
-                return super().do_GET()
-        class CustomTCPServer(socketserver.TCPServer): allow_reuse_address = True
-        
-        # Bind to 0.0.0.0 for maximum compatibility in mobile networks
-        server = CustomTCPServer(("0.0.0.0", 0), SilentHandler)
-        port = server.server_address[1]
-        t = threading.Thread(target=server.serve_forever)
-        t.daemon = True
-        t.start()
-        server_running = True
-        
-        # Use 127.0.0.1 for the actual URL to ensure it stays local
-        http_url = "http://127.0.0.1:{}/{}".format(port, urllib_parse.quote(fname))
-        try:
-            subprocess.check_call(["am", "start", "-a", "android.intent.action.VIEW", "-d", http_url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        except:
-            import webbrowser
-            webbrowser.open(http_url)
-    except Exception as e:
-        print("⚠️ Could not auto-launch ({0}).".format(e))
-    # Finally removed from here to prevent premature directory change
-    
-    # Profile Saving (Manual mode only)
-    if all_results and not active_profile_name:
-        regs_with_metadata = []
-        for r in all_results:
-            regs_with_metadata.append([int(r['Registration No']), r.get('_sess_id', 'AUTO'), r.get('Name', 'Unknown')])
-            
-        print("\n--- Batch Profile Management ---")
-        p_name = input_func("Save these as profile? (Enter name or skip): ").strip()
-        if p_name:
-            batch_manager.save_new_batch(p_name, regs_with_metadata, pro_id=pro_id, latest_exam_id=exam_id)
-            print("✅ Profile '{}' saved successfully with student names.".format(p_name))
-
-    if server_running:
-        print("\n" + "="*40)
-        print("🖥️  Report server is active on port {0}.".format(port))
-        print("🔗 URL: http://127.0.0.1:{0}".format(port))
-        print("="*40)
-        try:
-            input_func("\nPress Enter to shutdown server and exit...")
-        finally:
-            # ALWAYS return back to original directory AFTER server is done
-            os.chdir(ORIGINAL_DIR)
-
-if __name__ == "__main__":
-    try: main()
-    except Exception as e:
-        print("\n❌ Error: {0}.".format(e))
-        input_func("\nPress Enter to exit...")
+    return html

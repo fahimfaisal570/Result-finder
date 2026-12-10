@@ -1979,9 +1979,7 @@ def compute_advanced_projection(
             gp = min(float(subj.get('gp', 0) or 0), 4.0)
             grade = str(subj.get('grade', '')).strip().upper()
             eid = int(rec.get('_exam_id', 0) or 0)
-            if code not in attempted_subjects:
-                attempted_subjects[code] = []
-            attempted_subjects[code].append({'gp': gp, 'grade': grade, 'exam_id': eid})
+            attempted_subjects.setdefault(code, []).append({'gp': gp, 'grade': grade, 'exam_id': eid})
 
     def _attempt_reason(attempts, curr_gp, orig_gp_val):
         latest = max(attempts, key=lambda a: a['exam_id'])
@@ -1990,9 +1988,7 @@ def compute_advanced_projection(
                 return f"Didn't attend latest (previously increased to {curr_gp:.2f} from {orig_gp_val:.2f})"
             return "Didn't attend"
         if latest['gp'] == 0.0:
-            if curr_gp < 2.0:
-                return f"Attempted ({latest['grade']}) \u2014 still failing"
-            return f"Attempted ({latest['grade']}) \u2014 kept {curr_gp:.2f}"
+            return f"Attempted ({latest['grade']}) \u2014 {'still failing' if curr_gp < 2.0 else f'kept {curr_gp:.2f}'}"
         if orig_gp_val is not None and curr_gp > orig_gp_val:
             return f"Increased by {curr_gp - orig_gp_val:.2f} (from {orig_gp_val:.2f}), but still improvable"
         return f"Attempted ({latest['gp']:.2f}) \u2014 still {curr_gp:.2f}"
@@ -2035,13 +2031,6 @@ def compute_advanced_projection(
             })
             projected_points_retakes += (simulated_gp - curr_gp) * credit
             projected_points_all += (simulated_gp - curr_gp) * credit
-            if code in attempted_subjects:
-                already_attempted.append({
-                    'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
-                    'attempt_gp': max((a['gp'] for a in attempted_subjects[code]), default=0),
-                    'reason': _attempt_reason(attempted_subjects[code], curr_gp, g.get('original_gp')),
-                    'semester': sem_num
-                })
 
         elif curr_gp >= 3.0 and source in ('retake_cleared', 'improvement_cleared', 'retake_improved'):
             # --- Well cleared (GP >= 3.0 via retake/improvement) ---
@@ -2067,21 +2056,10 @@ def compute_advanced_projection(
                 projected_points_all += (simulated_gp - curr_gp) * credit
 
             # --- ALSO log in already_attempted if a retake/improvement was taken before ---
-            if code in attempted_subjects:
-                attempt_gp = max((a['gp'] for a in attempted_subjects[code]), default=0)
-                already_attempted.append({
-                    'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
-                    'attempt_gp': attempt_gp,
-                    'reason': _attempt_reason(attempted_subjects[code], curr_gp, g.get('original_gp')),
-                    'semester': sem_num
-                })
-            elif source in ('retake_cleared', 'improvement_cleared', 'retake_improved'):
+            if code not in attempted_subjects and source in ('retake_cleared', 'improvement_cleared', 'retake_improved'):
                 # Retake improved it but still <= 2.75 (no raw retake_records passed)
                 orig_gp_val = g.get('original_gp')
-                if orig_gp_val is not None and curr_gp > orig_gp_val:
-                    reason_str = f"Increased by {curr_gp - orig_gp_val:.2f} (from {orig_gp_val:.2f}), but still improvable"
-                else:
-                    reason_str = f"Attempted but still {curr_gp:.2f}"
+                reason_str = f"Increased by {curr_gp - orig_gp_val:.2f} (from {orig_gp_val:.2f}), but still improvable" if orig_gp_val is not None and curr_gp > orig_gp_val else f"Attempted but still {curr_gp:.2f}"
                 already_attempted.append({
                     'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
                     'attempt_gp': curr_gp,
@@ -2101,8 +2079,7 @@ def compute_advanced_projection(
                 'reason': reason, 'clear_type': source, 'semester': sem_num
             })
 
-        elif code in attempted_subjects:
-            # e.g. >= 2.76 from main exam, but student also filled a retake/improvement form
+        if code in attempted_subjects and not (curr_gp >= 2.76 and source in ('retake_cleared', 'improvement_cleared', 'retake_improved')):
             already_attempted.append({
                 'code': code, 'name': subj_name, 'current_gp': curr_gp, 'credit': credit,
                 'attempt_gp': max((a['gp'] for a in attempted_subjects[code]), default=0),
@@ -2953,44 +2930,8 @@ def migrate_schema_v5():
     logger.info("Schema v5 migration complete.")
 
 def migrate_schema_v6():
-    """Adds research_records and record_lineage tables for research dataset and lineage graph."""
-    with get_connection() as conn:
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS research_records (
-                record_id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                anon_student_id   TEXT NOT NULL,
-                department        TEXT NOT NULL,
-                session           TEXT NOT NULL,
-                semester          INTEGER NOT NULL,
-                exam_id           TEXT NOT NULL,
-                subject_code      TEXT NOT NULL,
-                credit            REAL DEFAULT 3.0,
-                grade_point       REAL DEFAULT 0.0,
-                retake_flag       INTEGER DEFAULT 0,
-                improvement_flag  INTEGER DEFAULT 0,
-                readd_flag        INTEGER DEFAULT 0,
-                academic_state    TEXT DEFAULT 'regular',
-                publication_ts    TEXT,
-                detection_ts      TEXT,
-                sync_ts           TEXT,
-                prediction_output REAL,
-                actual_outcome    REAL,
-                created_at        REAL DEFAULT (strftime('%s', 'now'))
-            );
-
-            CREATE TABLE IF NOT EXISTS record_lineage (
-                id                INTEGER PRIMARY KEY AUTOINCREMENT,
-                record_type       TEXT NOT NULL,
-                source_event      TEXT,
-                raw_payload_hash  TEXT,
-                parsed_record_id  INTEGER,
-                sync_task_id      TEXT,
-                timestamp         REAL,
-                branch_origin     TEXT DEFAULT 'v2'
-            );
-        """)
-        conn.commit()
-    logger.info("Schema v6 migration complete.")
+    """Retained as a no-op for schema version continuity after removing research tables."""
+    pass
 
 _CURRENT_SCHEMA_VERSION = 7
 _bootstrapped = False
@@ -3070,20 +3011,6 @@ def _bootstrap():
     _bootstrapped = True
 
 _bootstrap()
-
-def add_record_lineage(record_type: str, source_event: str = None, raw_payload: str = None, parsed_record_id: int = None, sync_task_id: str = None, branch_origin: str = 'v2'):
-    """Records data provenance and lineage graph entry."""
-    import hashlib
-    payload_hash = hashlib.sha256(str(raw_payload).encode('utf-8')).hexdigest()[:16] if raw_payload else None
-    with get_connection() as conn:
-        try:
-            conn.execute("""
-                INSERT INTO record_lineage (record_type, source_event, raw_payload_hash, parsed_record_id, sync_task_id, timestamp, branch_origin)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (record_type, source_event, payload_hash, parsed_record_id, sync_task_id, time.time(), branch_origin))
-            conn.commit()
-        except Exception as e:
-            logger.warning("Failed inserting lineage record: %s", e)
 
 
 
