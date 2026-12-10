@@ -284,13 +284,6 @@ class BatchManager:
 
 batch_manager = BatchManager()
 
-
-
-try:
-    from research.metrics import log_metric
-except ImportError:
-    log_metric = lambda *a, **kw: None
-
 def make_request(url, data=None, headers=None, retries=4, timeout=15):
     """Makes HTTP requests with full session awareness using thread-local requests.Session."""
     req_headers = HEADERS.copy()
@@ -308,18 +301,16 @@ def make_request(url, data=None, headers=None, retries=4, timeout=15):
                 response = sess.get(url, headers=req_headers, timeout=timeout)
                 
             if response.status_code in (200, 301, 302):
-                log_metric("scrape_success_rate", 1.0, {"attempt": attempt + 1, "url": url})
                 if not session.cookies and sess.cookies:
                     session.cookies.update(sess.cookies.get_dict())
                 return response.content.decode('utf-8', 'ignore')
-        except Exception as e:
-            log_metric("scrape_retry_count", attempt + 1, {"url": url, "error": str(e)})
+        except Exception:
+            pass
             
         if attempt < retries - 1:
             sleep_time = (2 ** attempt) + random.uniform(0.1, 0.5)
             time.sleep(sleep_time)
             
-    log_metric("scrape_success_rate", 0.0, {"url": url, "retries": retries})
     return None
 
 
