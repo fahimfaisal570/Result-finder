@@ -193,21 +193,29 @@ else:
         st.info(f"Loaded {len(regs)} students for scanning. Starting CLI engine...", icon=":material/info:")
     st.divider()
 
-    progress_bar = st.progress(0, text="Firing up CLI engine for background scan…")
-    status_msg = st.empty()
+    _scan_cache_key = f"single_scan_{pro_id}_{exam_id}_{target_college}_{payload_b64}_{profile_name}_{params.get('range', '')}"
+    if _scan_cache_key in st.session_state:
+        results = st.session_state[_scan_cache_key]
+        if st.button("Re-run Live Scan", key=f"rescan_btn_{_scan_cache_key}"):
+            del st.session_state[_scan_cache_key]
+            st.rerun()
+    else:
+        progress_bar = st.progress(0, text="Firing up CLI engine for background scan…")
+        status_msg = st.empty()
 
-    results = cs.run_batch_scan_engine(
-        tasks=regs,
-        pro_id=pro_id,
-        exam_id=exam_id,
-        all_sessions=sessions,
-        progress_callback=update_progress,
-        target_college=target_college,
-        num_threads=30
-    )
+        results = cs.run_batch_scan_engine(
+            tasks=regs,
+            pro_id=pro_id,
+            exam_id=exam_id,
+            all_sessions=sessions,
+            progress_callback=update_progress,
+            target_college=target_college,
+            num_threads=30
+        )
 
-    progress_bar.empty()
-    status_msg.empty()
+        progress_bar.empty()
+        status_msg.empty()
+        st.session_state[_scan_cache_key] = results
 
     # Detect if this is a retake/improvement/special exam
     _ename_lower = exam_name.lower()

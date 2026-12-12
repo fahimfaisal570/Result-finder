@@ -1422,9 +1422,9 @@ with tabs[5]:
     default_cmp_profiles = batch_groups.get(sel_batch, [])
     custom_cmp = st.multiselect(
       "Profiles Included:",
-      options=sorted(cse_profiles.keys()),
+      options=db.sort_profile_names(cse_profiles.keys()),
       default=default_cmp_profiles,
-      key="cmp_profiles_multi"
+      key=f"cmp_profiles_multi_{sel_batch}"
     )
 
     if not custom_cmp:
