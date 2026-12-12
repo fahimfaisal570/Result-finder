@@ -107,7 +107,23 @@ if mode == "Interactive Scan":
         st.session_state.ra_items = []
 
     st.markdown(f"**Main Batch ({session_name})**")
-    main_range = st.text_input("Registration Numbers (e.g., 210101-210150)", key="main_range_input")
+    main_search_mode = st.radio(
+        "Search Method",
+        ["Standard Range / List", "Fixed-Digit Pattern (10-Digit)"],
+        horizontal=True,
+        key="interactive_search_mode"
+    )
+    main_iters = 0
+    main_pattern_ok = True
+    if main_search_mode == "Standard Range / List":
+        main_range = st.text_input(
+            "Registration Numbers (e.g., 210101-210150 or 2022?54???)",
+            key="main_range_input"
+        )
+    else:
+        main_range, main_iters, main_pattern_ok = ui.render_pattern_search_input("interactive_main")
+        if not main_range and not st.session_state.get("interactive_main_pattern_mask", "").strip():
+            main_pattern_ok = True
     
     st.divider()
     st.markdown("**Senior Re-adds**")
@@ -134,7 +150,7 @@ if mode == "Interactive Scan":
         st.session_state.ra_items.append({'range': '', 'sess': session_name})
         st.rerun()
 
-    if exam_id and (main_range or st.session_state.ra_items):
+    if exam_id and main_pattern_ok and (main_range or st.session_state.ra_items):
         payload = []
         if main_range: payload.append([main_range, sess_id])
         for ra in st.session_state.ra_items:
@@ -145,6 +161,8 @@ if mode == "Interactive Scan":
         if payload:
             payload_str = base64.b64encode(json.dumps(payload).encode()).decode()
             res_url = f"/results?pro_id={pro_id}&exam_id={exam_id}&exam_name={_quote(exam_name)}&college={_quote(scan_campus)}&payload={payload_str}"
+            if main_iters:
+                st.caption(f"Ready to scan **{main_iters:,}** pattern candidates (plus any senior ranges).")
             st.link_button(f"Run Scraper & View Results ({len(payload)} Batches)", url=res_url, width='stretch')
 
 else: # Saved Profiles Mode
@@ -310,13 +328,22 @@ else: # Saved Profiles Mode
 
             # --- Add Student Feature ---
             with st.expander("Add Student to Profile"):
-                st.caption("Manually add students from other sessions/batches to this profile by scanning the portal.")
-                
-                add_reg_input = st.text_input(
-                    "Registration Number(s)",
-                    placeholder="e.g., 937 or 935,936,937",
-                    key="add_student_regs"
+                st.caption("Manually add unknown or cross-session students to this profile by scanning the portal.")
+
+                add_search_mode = st.radio(
+                    "Search Method",
+                    ["Standard Range / List", "Fixed-Digit Pattern (10-Digit)"],
+                    horizontal=True,
+                    key=f"add_search_mode_{p_selected}"
                 )
+                if add_search_mode == "Standard Range / List":
+                    add_reg_input = st.text_input(
+                        "Registration Number(s)",
+                        placeholder="e.g., 937, 935-940, or 2022?54???",
+                        key="add_student_regs"
+                    )
+                else:
+                    add_reg_input, _, _ = ui.render_pattern_search_input(f"add_student_{p_selected}")
                 
                 # Session selection
                 s_list_add = list(st.session_state.sessions.values())
@@ -328,32 +355,66 @@ else: # Saved Profiles Mode
                 all_exam_names = list(exams_raw.values()) if exams_raw else []
                 add_exam_name = st.selectbox("Scan Against Exam", options=all_exam_names, key="add_student_exam")
                 add_exam_id = [k for k, v in exams_raw.items() if v == add_exam_name][0] if exams_raw and add_exam_name else ""
+
+                skip_existing = st.checkbox(
+                    "Skip students already in this profile",
+                    value=True,
+                    key=f"add_skip_existing_{p_selected}"
+                )
                 
                 if st.button("Scan Students", key="add_student_scan_btn", width='stretch'):
                     if not add_reg_input or not add_exam_id:
-                        st.error("Please provide registration number(s) and select an exam.")
+                        st.error("Please provide valid registration number(s) / pattern and select an exam.")
                     else:
                         parsed_regs = cs.parse_range(add_reg_input)
                         if not parsed_regs:
-                            st.error("Invalid registration number(s).")
+                            st.error("Invalid registration number(s) or pattern.")
                         else:
-                            scan_tasks = [(int(r), str(add_sess_id), str(add_exam_id)) for r in parsed_regs]
-                            add_target_col = (profile_data.get('college') or 'FEC').upper()
-                            with st.spinner(f"Scanning {len(scan_tasks)} student(s) against portal..."):
-                                found_results = cs.run_batch_scan_engine(
-                                    tasks=scan_tasks,
-                                    pro_id=profile_data.get('pro_id'),
-                                    exam_id=add_exam_id,
-                                    all_sessions=st.session_state.sessions,
-                                    target_college=add_target_col,
-                                    num_threads=15
-                                )
-                            if found_results:
-                                st.session_state['add_student_found'] = found_results
-                                st.session_state['add_student_sess_id'] = add_sess_id
-                                st.rerun()
+                            if skip_existing:
+                                existing_regs_set = {
+                                    (int(r[0]), str(r[1])) if isinstance(r, (list, tuple)) else (int(r), 'AUTO')
+                                    for r in profile_data.get('regs', [])
+                                }
+                                parsed_regs = [
+                                    r for r in parsed_regs
+                                    if (int(r), str(add_sess_id)) not in existing_regs_set
+                                    and (int(r), 'AUTO') not in existing_regs_set
+                                ]
+                            if not parsed_regs:
+                                st.info("All matching registration numbers are already in this profile for the selected session.")
                             else:
-                                st.warning("No students found for those registrations in the selected exam.")
+                                scan_tasks = [(int(r), str(add_sess_id), str(add_exam_id)) for r in parsed_regs]
+                                add_target_col = (profile_data.get('college') or 'FEC').upper()
+                                scan_threads = 30 if len(scan_tasks) > 50 else 15
+                                use_pbar = len(scan_tasks) > 20
+                                add_pbar = st.progress(0, text=f"Scanning 0/{len(scan_tasks)} candidates...") if use_pbar else None
+                                add_status = st.empty() if use_pbar else None
+
+                                def _add_progress(cur, tot, msg=None):
+                                    pct = min(cur / tot, 1.0) if tot else 0.0
+                                    add_pbar.progress(pct, text=f"Scanning {cur}/{tot} candidates...")
+                                    if msg:
+                                        add_status.caption(msg)
+
+                                with st.spinner(f"Scanning {len(scan_tasks)} candidate(s) against portal..."):
+                                    found_results = cs.run_batch_scan_engine(
+                                        tasks=scan_tasks,
+                                        pro_id=profile_data.get('pro_id'),
+                                        exam_id=add_exam_id,
+                                        all_sessions=st.session_state.sessions,
+                                        progress_callback=_add_progress if use_pbar else None,
+                                        target_college=add_target_col,
+                                        num_threads=scan_threads
+                                    )
+                                if use_pbar:
+                                    add_pbar.empty()
+                                    add_status.empty()
+                                if found_results:
+                                    st.session_state['add_student_found'] = found_results
+                                    st.session_state['add_student_sess_id'] = add_sess_id
+                                    st.rerun()
+                                else:
+                                    st.warning("No new students found for those registrations in the selected exam.")
                 
                 # Display found students with checkboxes
                 if 'add_student_found' in st.session_state and st.session_state['add_student_found']:

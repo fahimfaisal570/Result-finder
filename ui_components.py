@@ -1,3 +1,4 @@
+import html as _html
 import re
 import streamlit as st
 
@@ -325,3 +326,74 @@ def run_deep_analysis(reg_no, sess_id, profile_name, pro_id, exam_label_str):
     if result is not None:
         result['_history'] = _history
     return result
+
+
+def render_pattern_search_input(key_prefix: str) -> tuple[str, int, bool]:
+    """Render a 10-digit fixed/variable pattern input with live position guide and iteration count."""
+    import cli_scraper as cs
+
+    pattern = st.text_input(
+        "10-Digit Pattern Mask",
+        placeholder="e.g., 2022?54??? (digits = fixed, ? or * = variable 0-9)",
+        max_chars=20,
+        key=f"{key_prefix}_pattern_mask",
+        help="Enter 10 characters: fix known digits (0-9) and put ?, *, x, or _ for unknown digits."
+    )
+    mod10 = st.checkbox(
+        "Use DU Modulo-10 Checksum (10x faster for 10-digit regs)",
+        value=True,
+        key=f"{key_prefix}_pattern_mod10",
+        help="All valid 10-digit DU registration numbers have digits summing to a multiple of 10. Uncheck to brute-force every combination."
+    )
+
+    clean = pattern.strip()
+    if not clean:
+        st.caption("Example for Batch 10 (all campuses): `2022?54???` -> 1,000 iterations with Mod-10 (or 10,000 without).")
+        return "", 0, False
+
+    # Live 10-position visual badge strip so positions 1..10 cannot be miscounted
+    cells = []
+    for idx in range(10):
+        ch = clean[idx] if idx < len(clean) else "·"
+        if ch.isdigit():
+            bg, fg, bd = "rgba(16,185,129,0.16)", "#10b981", "rgba(16,185,129,0.45)"
+        elif ch in cs._PATTERN_WILDCARDS:
+            bg, fg, bd = "rgba(6,182,212,0.16)", "#06b6d4", "rgba(6,182,212,0.45)"
+        else:
+            bg, fg, bd = "rgba(148,163,184,0.10)", "var(--text-color)", "rgba(148,163,184,0.25)"
+        cells.append(
+            f"<div style='flex:1;min-width:26px;text-align:center;padding:4px 2px;border-radius:6px;"
+            f"background:{bg};border:1px solid {bd};'>"
+            f"<div style='font-size:0.62rem;opacity:0.65;'>{idx + 1}</div>"
+            f"<div style='font-family:Fira Code,monospace;font-weight:600;color:{fg};'>{_html.escape(ch)}</div>"
+            f"</div>"
+        )
+    st.markdown(f"<div style='display:flex;gap:4px;margin:4px 0 8px 0;'>{''.join(cells)}</div>", unsafe_allow_html=True)
+
+    if len(clean) != 10:
+        st.warning(f"Enter all 10 characters ({len(clean)}/10 entered). Example: `2022?54???`.")
+        return "", 0, False
+
+    try:
+        cnt, fixed_pos, wild_pos = cs.count_pattern_iterations(clean, mod10=mod10)
+    except ValueError as exc:
+        st.error(str(exc))
+        return "", 0, False
+
+    if cnt == 0:
+        st.warning("All 10 digits are fixed and do not satisfy DU Modulo-10 checksum (0 iterations). Uncheck Modulo-10 or adjust digits.")
+        return "", 0, False
+
+    raw_cnt = 10 ** len(wild_pos)
+    fixed_str = ", ".join(map(str, fixed_pos)) if fixed_pos else "None"
+    wild_str = ", ".join(map(str, wild_pos)) if wild_pos else "None"
+    if mod10 and wild_pos:
+        st.info(f"**{cnt:,} iterations** (DU Mod-10 pruned from {raw_cnt:,}) • Fixed pos: `{fixed_str}` • Variable pos: `{wild_str}`")
+    else:
+        st.info(f"**{cnt:,} iterations** (brute-force) • Fixed pos: `{fixed_str}` • Variable pos: `{wild_str}`")
+
+    if clean[0] == "0" or clean[0] in cs._PATTERN_WILDCARDS:
+        st.caption("⚠️ Position 1 is `0` or variable; DU 10-digit regs usually start with the cohort year digit (e.g. `2`).")
+
+    token = f"{clean}@mod10" if mod10 else clean
+    return token, cnt, True

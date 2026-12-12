@@ -15,6 +15,7 @@ import sys
 import time
 import re
 import collections
+import itertools
 import random
 import queue
 import json
@@ -882,18 +883,91 @@ def generate_du_checksum_regs(year, suffix_start, suffix_end):
     return regs
 
 
+_PATTERN_WILDCARDS = frozenset("?*xX_")
+MAX_PATTERN_ITERATIONS = 100_000
+
+
+def _parse_pattern_token(pattern_str):
+    """Strip whitespace and optional '@mod10' suffix, returning (clean_pattern, has_mod10_tag)."""
+    raw = str(pattern_str or "").strip()
+    if raw.lower().endswith("@mod10"):
+        return raw[:-6].strip(), True
+    return raw, False
+
+
+def count_pattern_iterations(pattern, mod10=False, max_results=MAX_PATTERN_ITERATIONS):
+    """Validate a digit/wildcard pattern and return (iteration_count, fixed_positions, wildcard_positions)."""
+    clean = str(pattern or "").strip()
+    if not clean or len(clean) > 12:
+        raise ValueError("Pattern must be 1 to 12 characters long.")
+    if not all(ch.isdigit() or ch in _PATTERN_WILDCARDS for ch in clean):
+        raise ValueError("Pattern may only contain digits (0-9) and wildcards (?, *, x, _).")
+
+    fixed_pos = [i + 1 for i, ch in enumerate(clean) if ch.isdigit()]
+    wild_idx = [i for i, ch in enumerate(clean) if ch in _PATTERN_WILDCARDS]
+    k = len(wild_idx)
+    if k == 0:
+        valid = (sum(int(ch) for ch in clean) % 10 == 0) if mod10 else True
+        return (1 if valid else 0), fixed_pos, []
+
+    count = 10 ** (k - 1 if mod10 else k)
+    if count > max_results:
+        raise ValueError(f"Pattern expands to {count:,} iterations (limit: {max_results:,}). Fix more digits.")
+    return count, fixed_pos, [i + 1 for i in wild_idx]
+
+
+def expand_reg_pattern(pattern, mod10=False, max_results=MAX_PATTERN_ITERATIONS):
+    """Expand a fixed-digit + wildcard pattern (e.g. '2022?54???') into integer registration numbers."""
+    clean = str(pattern or "").strip()
+    count, _, wild_pos = count_pattern_iterations(clean, mod10=mod10, max_results=max_results)
+    if count == 0:
+        return []
+    if not wild_pos:
+        return [int(clean)]
+
+    wild_idx = [p - 1 for p in wild_pos]
+    chars = list(clean)
+    if mod10:
+        # ponytail: first wildcard absorbs the Modulo-10 checksum digit, cutting iterations 10x
+        chk_idx, free_idx = wild_idx[0], wild_idx[1:]
+        fixed_sum = sum(int(ch) for ch in clean if ch.isdigit())
+        results = []
+        for combo in itertools.product("0123456789", repeat=len(free_idx)):
+            buf = chars.copy()
+            free_sum = 0
+            for idx, d in zip(free_idx, combo):
+                buf[idx] = d
+                free_sum += int(d)
+            buf[chk_idx] = str((10 - (fixed_sum + free_sum) % 10) % 10)
+            results.append(int("".join(buf)))
+        return sorted(results)
+
+    results = []
+    for combo in itertools.product("0123456789", repeat=len(wild_idx)):
+        buf = chars.copy()
+        for idx, d in zip(wild_idx, combo):
+            buf[idx] = d
+        results.append(int("".join(buf)))
+    return results
+
+
 def parse_range(range_str):
-    if not range_str.strip(): return []
+    if not range_str or not str(range_str).strip():
+        return []
     result = []
-    parts = [p.strip() for p in range_str.split(',') if p.strip()]
+    parts = [p.strip() for p in str(range_str).split(',') if p.strip()]
     for part in parts:
         try:
+            clean_part, has_mod10 = _parse_pattern_token(part)
+            if has_mod10 or any(ch in _PATTERN_WILDCARDS for ch in clean_part):
+                result.extend(expand_reg_pattern(clean_part, mod10=has_mod10))
+                continue
             bounds = part.split('-')
             if len(bounds) == 1: result.append(int(bounds[0].strip()))
             elif len(bounds) == 2: result.extend(list(range(int(bounds[0].strip()), int(bounds[1].strip()) + 1)))
-        except ValueError:
-            print("Ignoring invalid part: '{}'".format(part))
-    return result
+        except ValueError as err:
+            print("Ignoring invalid part: '{}' ({})".format(part, err))
+    return list(dict.fromkeys(result))
 
 def parse_exam_info(name):
     name_lower = name.lower()

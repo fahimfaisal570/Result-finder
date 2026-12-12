@@ -214,6 +214,46 @@ class TestFullSystem(unittest.TestCase):
         )
         self.assertIn("<h1>Mymensingh Engineering College</h1>", html_mec)
 
+    def test_fixed_digit_pattern_search(self):
+        """Fixed-digit wildcard pattern expansion, DU mod-10 pruning, parse_range compat, and guards."""
+        # Batch 10 example: first 4 digits = 2022, 6th-7th = 54, rest variable
+        cnt_raw, fixed, wild = cs.count_pattern_iterations("2022?54???", mod10=False)
+        self.assertEqual(cnt_raw, 10_000)
+        self.assertEqual(fixed, [1, 2, 3, 4, 6, 7])
+        self.assertEqual(wild, [5, 8, 9, 10])
+
+        cnt_m10, _, _ = cs.count_pattern_iterations("2022?54???", mod10=True)
+        self.assertEqual(cnt_m10, 1_000)
+
+        regs_m10 = cs.expand_reg_pattern("2022?54???", mod10=True)
+        self.assertEqual(len(regs_m10), 1_000)
+        self.assertTrue(all(sum(int(d) for d in str(r)) % 10 == 0 for r in regs_m10))
+        self.assertIn(2022054780, regs_m10)
+        self.assertIn(2022454768, regs_m10)
+
+        regs_raw = cs.expand_reg_pattern("2022?54???", mod10=False)
+        self.assertEqual(len(regs_raw), 10_000)
+        self.assertEqual(regs_raw[0], 2022054000)
+        self.assertEqual(regs_raw[-1], 2022954999)
+
+        # Alternate wildcard symbols (*, x, _) and all-fixed edge cases
+        self.assertEqual(cs.expand_reg_pattern("2022*547*0", mod10=True), cs.expand_reg_pattern("2022?547?0", mod10=True))
+        self.assertEqual(cs.expand_reg_pattern("2022054780", mod10=True), [2022054780])
+        self.assertEqual(cs.expand_reg_pattern("2022054781", mod10=True), [])
+
+        # Backward compatibility & @mod10 token support in parse_range
+        self.assertEqual(cs.parse_range("937"), [937])
+        self.assertEqual(cs.parse_range("210101-210103, 210102"), [210101, 210102, 210103])
+        self.assertEqual(cs.parse_range("2022?54???@mod10"), regs_m10)
+        self.assertEqual(cs.parse_range(""), [])
+
+        # Validation guards (invalid chars, mixed hyphen+wildcard, exceeding cap)
+        with self.assertRaises(ValueError):
+            cs.count_pattern_iterations("2022-54???")
+        with self.assertRaises(ValueError):
+            cs.count_pattern_iterations("??????????", mod10=False)
+        self.assertEqual(cs.parse_range("2022-54???"), [])
+
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.
         # Temp files are cleaned up by OS eventually or when the process ends.
