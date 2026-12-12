@@ -335,13 +335,15 @@ else: # Saved Profiles Mode
                             st.error("Invalid registration number(s).")
                         else:
                             scan_tasks = [(int(r), str(add_sess_id), str(add_exam_id)) for r in parsed_regs]
+                            add_target_col = (profile_data.get('college') or 'FEC').upper()
                             with st.spinner(f"Scanning {len(scan_tasks)} student(s) against portal..."):
                                 found_results = cs.run_batch_scan_engine(
                                     tasks=scan_tasks,
                                     pro_id=profile_data.get('pro_id'),
                                     exam_id=add_exam_id,
                                     all_sessions=st.session_state.sessions,
-                                    num_threads=5
+                                    target_college=add_target_col,
+                                    num_threads=15
                                 )
                             if found_results:
                                 st.session_state['add_student_found'] = found_results
