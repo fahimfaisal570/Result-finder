@@ -728,7 +728,7 @@ def get_profiles() -> dict:
             if profiles:
                 # is_archived column added in v7; COALESCE handles older DBs gracefully
                 stu_cur = conn.execute(
-                    "SELECT profile_name, reg_no, sess_id, name, COALESCE(is_archived, 0) FROM students"
+                    "SELECT profile_name, reg_no, sess_id, name, COALESCE(is_archived, 0) FROM students ORDER BY profile_name, reg_no ASC, sess_id ASC"
                 )
                 for p_name, reg_no, sess_id, name, is_archived in stu_cur.fetchall():
                     if p_name in profiles:
