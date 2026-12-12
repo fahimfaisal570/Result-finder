@@ -2475,6 +2475,15 @@ def _extract_batch_number(profile_name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def sort_profile_names(names) -> list[str]:
+    """Sort profile names in natural ascending order (prefix, then numeric batch)."""
+    def _key(name: str):
+        b = _extract_batch_number(name)
+        prefix = re.sub(r'\d+\s*$', '', str(name).strip().lower()).strip()
+        return (prefix, b if b is not None else float('inf'), str(name).lower())
+    return sorted(names, key=_key)
+
+
 def get_senior_batch_profiles(profile_name: str) -> dict:
     """
     Given a profile like 'cse 10' or 'mec cse 09', returns all profiles with the

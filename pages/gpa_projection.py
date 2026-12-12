@@ -37,7 +37,7 @@ campus_filter = st.sidebar.selectbox(
     "Filter by Campus:",
     ["All Campuses"] + avail_colleges
 )
-sorted_profile_names = sorted(
+sorted_profile_names = db.sort_profile_names(
     k for k, v in profiles.items()
     if campus_filter == "All Campuses" or (v.get("college") or "FEC").upper() == campus_filter
 )

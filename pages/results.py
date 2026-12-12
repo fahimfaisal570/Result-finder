@@ -245,7 +245,7 @@ else:
             college_keys = list(db.DU_COLLEGES.keys())
             default_col = target_college.upper() if target_college and target_college.upper() in college_keys else "FEC"
             all_profiles_map = db.get_profiles()
-            campus_profiles = sorted(
+            campus_profiles = db.sort_profile_names(
                 k for k, v in all_profiles_map.items()
                 if (v.get("college") or "FEC").upper() == default_col and str(v.get("pro_id", "")) == str(pro_id)
             )

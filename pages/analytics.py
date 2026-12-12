@@ -101,12 +101,12 @@ avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.v
 campus_opts = ["All"] + avail_colleges if len(avail_colleges) > 1 else avail_colleges
 default_c_idx = campus_opts.index("FEC") if "FEC" in campus_opts else 0
 selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts, index=default_c_idx)
-sorted_profiles = sorted(
+sorted_profiles = db.sort_profile_names(
     k for k, v in profiles.items()
     if selected_campus == "All" or (v.get("college") or "FEC").upper() == selected_campus
 )
 if not sorted_profiles:
-  sorted_profiles = sorted(list(profiles.keys()))
+  sorted_profiles = db.sort_profile_names(profiles.keys())
 profile_name = st.sidebar.selectbox("Select Batch:", sorted_profiles)
 exams = load_exams(profile_name)
 _is_provisional = profiles.get(profile_name, {}).get('is_provisional', False)
