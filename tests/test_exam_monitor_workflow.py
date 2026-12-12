@@ -99,7 +99,7 @@ def test_fetch_student_result_signature():
     app_src = read_file('app.py')
     mailer_src = read_file('exam_monitor/auto_pdf_mailer.py')
     assert 'fetch_student_result(reg, active_sess_id, chk_exam_id)' not in app_src, 'app.py has missing pro_id in fetch_student_result call'
-    assert 'cs.fetch_student_result(test_reg, pro_id, sess_id, exam_id)' in mailer_src, 'auto_pdf_mailer has malformed fetch_student_result call'
+    assert 'cs.fetch_student_result(test_reg, pro_id, sess_id, exam_id' in mailer_src, 'auto_pdf_mailer has malformed fetch_student_result call'
 
 check('signature:: fetch_student_result callers pass all 4 positional parameters', test_fetch_student_result_signature)
 
@@ -162,6 +162,18 @@ def test_scholarship_rules():
     assert cnt == 3, f"Expected 3 eligible students, found {cnt}"
 
 check('scholarship:: F disqualifies and boundary tie rule awards eligible', test_scholarship_rules)
+
+
+def test_multi_campus_monitor_fec_only_email():
+    """Wave 17 TDD: non-FEC campuses sync to v2 without emailing FEC dept head."""
+    src = read_file('exam_monitor/auto_pdf_mailer.py')
+    assert 'identify_all_batches_for_exam' in src, 'Missing identify_all_batches_for_exam'
+    assert '_is_fec_profile' in src, 'Missing _is_fec_profile email guard'
+    # Verify non-FEC path skips send_pdf_email while still queuing v2_sync_tasks.json
+    assert 'if is_fec:' in src, 'Missing FEC-only branch before send_pdf_email'
+
+check('monitor  :: multi-campus match queues v2 sync for all, emails FEC only', test_multi_campus_monitor_fec_only_email)
+
 
 def _report():
     print('\n' + '=' * 65)

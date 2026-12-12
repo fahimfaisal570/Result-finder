@@ -240,7 +240,8 @@ else:
             st.caption("Name this scan to access it later from the main dashboard.")
             
             with st.form("save_profile_form"):
-                batch_name = st.text_input("Profile Name", placeholder="e.g., EEE-2022-Batch10")
+                save_college = st.selectbox("Campus", options=list(db.DU_COLLEGES.keys()), key="save_profile_college")
+                batch_name = st.text_input("Profile Name", placeholder="e.g., cse 11 or mec cse 11")
                 submitted = st.form_submit_button("Save Profile Permanently", width='stretch')
                 
                 if submitted:
@@ -248,7 +249,7 @@ else:
                         st.error("Please provide a name for the profile.")
                     else:
                         try:
-                            db.save_profile_and_results(batch_name, pro_id, sess_id, results, exam_id, exam_name)
+                            db.save_profile_and_results(batch_name, pro_id, sess_id, results, exam_id, exam_name, college=save_college)
                             st.cache_data.clear()
                             st.success(f"Profile '{batch_name}' saved! You can now access it from the Sidebar.")
                         except Exception as e:

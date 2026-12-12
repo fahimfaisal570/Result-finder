@@ -97,7 +97,16 @@ if not profiles:
 # ---------------------------------------------------------------------------
 st.sidebar.header("Slice & Dice (OLAP)")
 
-sorted_profiles = sorted(list(profiles.keys()))
+avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.values()})
+campus_opts = ["All"] + avail_colleges if len(avail_colleges) > 1 else avail_colleges
+default_c_idx = campus_opts.index("FEC") if "FEC" in campus_opts else 0
+selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts, index=default_c_idx)
+sorted_profiles = sorted(
+    k for k, v in profiles.items()
+    if selected_campus == "All" or (v.get("college") or "FEC").upper() == selected_campus
+)
+if not sorted_profiles:
+  sorted_profiles = sorted(list(profiles.keys()))
 profile_name = st.sidebar.selectbox("Select Batch:", sorted_profiles)
 exams = load_exams(profile_name)
 _is_provisional = profiles.get(profile_name, {}).get('is_provisional', False)
@@ -534,7 +543,7 @@ st.divider()
 # ---------------------------------------------------------------------------
 # TABS
 # ---------------------------------------------------------------------------
-tabs = st.tabs(["Baseline Insight", "Trends", "Advanced Patterns", "Cube Pivot", "Clearing List"])
+tabs = st.tabs(["Baseline Insight", "Trends", "Advanced Patterns", "Cube Pivot", "Clearing List", "Campus Comparison"])
 
 # =========================================================================
 # TAB 1: BASELINE
@@ -1368,6 +1377,118 @@ with tabs[4]:
   disp_cols = ['#', 'reg_no', 'name', 'gpa', 'cgpa', 'result_status', 'improvement_count', 'retake_count']
   st.dataframe(disp_df[disp_cols], hide_index=True, width='stretch')
 
+
+# =========================================================================
+# TAB 6: CAMPUS COMPARISON (DU CSE)
+# =========================================================================
+with tabs[5]:
+  st.subheader("DU CSE Campus Comparison")
+  st.caption("Compare Faridpur Engineering College (FEC) against other DU constituent/affiliated CSE campuses.")
+
+  cse_profiles = {
+    k: v for k, v in profiles.items()
+    if db.get_dept_from_profile(k) == "CSE"
+  }
+  batch_groups = {}
+  for pname in sorted(cse_profiles.keys()):
+    b_num = db._extract_batch_number(pname)
+    if b_num is not None and b_num >= 7:
+      batch_groups.setdefault(b_num, []).append(pname)
+
+  if not batch_groups:
+    st.info("No CSE batch profiles (07–13) found for comparison.")
+  else:
+    c_col1, c_col2 = st.columns([1, 1])
+    with c_col1:
+      batch_nums = sorted(batch_groups.keys(), reverse=True)
+      cur_b = db._extract_batch_number(profile_name)
+      def_b_idx = batch_nums.index(cur_b) if cur_b in batch_nums else 0
+      sel_batch = st.selectbox(
+        "CSE Batch:",
+        batch_nums,
+        index=def_b_idx,
+        format_func=lambda b: f"Batch {b:02d} ({len(batch_groups[b])} campus profile(s))",
+        key="cmp_batch_sel"
+      )
+    with c_col2:
+      sem_patterns = [
+        "1st year 1st Semester", "1st year 2nd Semester",
+        "2nd year 1st Semester", "2nd year 2nd Semester",
+        "3rd year 1st Semester", "3rd year 2nd Semester",
+        "4th year 1st Semester", "4th year 2nd Semester",
+      ]
+      sel_sem_pat = st.selectbox("Semester:", sem_patterns, key="cmp_sem_sel")
+
+    default_cmp_profiles = batch_groups.get(sel_batch, [])
+    custom_cmp = st.multiselect(
+      "Profiles Included:",
+      options=sorted(cse_profiles.keys()),
+      default=default_cmp_profiles,
+      key="cmp_profiles_multi"
+    )
+
+    if not custom_cmp:
+      st.info("Select at least one CSE profile to compare.")
+    else:
+      comp_data = db.get_cross_batch_comparison(custom_cmp, sel_sem_pat)
+      if not comp_data:
+        st.warning(f"No scanned results found matching '{sel_sem_pat}' for the selected profiles.")
+      else:
+        rows_cmp = []
+        dist_rows = []
+        for pname, stats in comp_data.items():
+          col_code = (cse_profiles.get(pname, {}).get("college") or "FEC").upper()
+          rows_cmp.append({
+            "Campus": col_code,
+            "Profile": pname,
+            "Students": stats["students"],
+            "Mean GPA": stats["mean_gpa"],
+            "Median GPA": stats["median_gpa"],
+            "Pass Rate (%)": stats["pass_rate"],
+            "Honours (>=3.75)": stats["honours_count"],
+            "Exam": stats["exam_name"],
+            "_is_fec": 0 if col_code == "FEC" else 1,
+          })
+          for g in stats.get("gpa_list", []):
+            if g and g > 0:
+              dist_rows.append({"Campus": f"{col_code} ({pname})", "GPA": float(g), "IsFEC": col_code == "FEC"})
+
+        df_cmp = pd.DataFrame(rows_cmp).sort_values(["_is_fec", "Mean GPA"], ascending=[True, False]).drop(columns=["_is_fec"])
+        st.dataframe(df_cmp, hide_index=True, width='stretch')
+
+        missing_p = [p for p in custom_cmp if p not in comp_data]
+        if missing_p:
+          st.caption(f"No '{sel_sem_pat}' data yet for: {', '.join(missing_p)}")
+
+        ch1, ch2 = st.columns(2)
+        with ch1:
+          st.markdown("#### Mean GPA & Pass Rate by Campus")
+          bar_cmp = alt.Chart(df_cmp).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+            x=alt.X("Campus:N", sort=None, title="Campus"),
+            y=alt.Y("Mean GPA:Q", scale=alt.Scale(domain=[0, 4.0]), title="Mean GPA"),
+            color=alt.condition(
+              alt.datum.Campus == "FEC",
+              alt.value("#16A34A"),
+              alt.value("#3b82f6"),
+            ),
+            tooltip=["Campus", "Profile", "Students", "Mean GPA", "Median GPA", "Pass Rate (%)", "Honours (>=3.75)"]
+          ).properties(height=340)
+          st.altair_chart(bar_cmp, width='stretch')
+
+        with ch2:
+          st.markdown("#### GPA Spread Across Campuses")
+          if dist_rows:
+            df_dist = pd.DataFrame(dist_rows)
+            box_cmp = alt.Chart(df_dist).mark_boxplot(extent="min-max").encode(
+              x=alt.X("Campus:N", title="Campus"),
+              y=alt.Y("GPA:Q", scale=alt.Scale(domain=[1.5, 4.0], clamp=True), title="GPA"),
+              color=alt.condition(
+                alt.datum.IsFEC == True,
+                alt.value("#16A34A"),
+                alt.value("#6366f1"),
+              ),
+            ).properties(height=340)
+            st.altair_chart(box_cmp, width='stretch')
 
 
 ui.add_contact_section()

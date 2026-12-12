@@ -26,13 +26,17 @@ if not profiles:
 # --- Sidebar Controls ---
 st.sidebar.header("Filter Criteria")
 
-# 1. Department Selection
+# 1. Campus & Department Selection (default FEC to keep campus lists separate)
+avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.values()})
+campus_opts = (["FEC"] if "FEC" in avail_colleges else []) + [c for c in avail_colleges if c != "FEC"] + (["All Campuses"] if len(avail_colleges) > 1 else [])
+selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts or ["FEC"])
 dept = st.sidebar.selectbox("Select Department:", ["CSE", "EEE", "Civil"])
 
-# Find matching profiles for department
+# Find matching profiles for campus + department
 matching_profiles = [
-    p for p in profiles.keys()
+    p for p, pdata in profiles.items()
     if db.get_dept_from_profile(p).upper() == dept.upper()
+    and (selected_campus == "All Campuses" or (pdata.get("college") or "FEC").upper() == selected_campus)
 ]
 
 if not matching_profiles:

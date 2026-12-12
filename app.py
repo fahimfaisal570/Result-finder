@@ -146,13 +146,14 @@ else: # Saved Profiles Mode
     # --- Create Manual Batch in Sidebar ---
     with st.sidebar.expander("Create Manual Batch", expanded=False, icon=":material/construction:"):
         st.write("Create a provisional batch without portal results.")
-        PROFILE_NAME_PATTERN = re.compile(r'^(cse|eee|civil)\s+\d+$', re.IGNORECASE)
+        PROFILE_NAME_PATTERN = re.compile(r'^(?:(?:mec|niter|sec|simt|stec|bec|fec)\s+)?(cse|eee|civil)\s+\d+$', re.IGNORECASE)
         
         if st.session_state.pop("clear_prov_inputs", False):
             st.session_state.prov_name_input = ""
             st.session_state.prov_regs_input = ""
 
-        prov_name = st.text_input("Profile Name (e.g. cse 12)", placeholder="cse 12", key="prov_name_input")
+        prov_college = st.selectbox("Campus", options=list(db.DU_COLLEGES.keys()), key="prov_college_sel")
+        prov_name = st.text_input("Profile Name (e.g. cse 12 or mec cse 12)", placeholder="cse 12", key="prov_name_input")
         
         # Programs & Sessions
         p_list_prov = list(st.session_state.programs.values())
@@ -171,7 +172,7 @@ else: # Saved Profiles Mode
             if not prov_name or not regs_input or not pro_id_prov or not sess_id_prov:
                 st.error("Please fill in all fields.")
             elif not PROFILE_NAME_PATTERN.match(prov_name):
-                st.error("Must follow format: 'cse 12', 'eee 12', 'civil 12'")
+                st.error("Must follow format: 'cse 12' or 'mec cse 12'")
             elif db.profile_exists(prov_name.lower().strip()):
                 st.error("Profile already exists")
             else:
@@ -181,7 +182,7 @@ else: # Saved Profiles Mode
                 else:
                     # Remove duplicate registration numbers (ensure uniqueness)
                     parsed_regs = list(dict.fromkeys(parsed_regs))
-                    db.save_provisional_profile(prov_name.lower().strip(), pro_id_prov, sess_id_prov, [(r,) for r in parsed_regs])
+                    db.save_provisional_profile(prov_name.lower().strip(), pro_id_prov, sess_id_prov, [(r,) for r in parsed_regs], college=prov_college)
                     st.session_state.clear_prov_inputs = True
                     st.success(f"Provisional batch '{prov_name}' created!")
                     st.cache_data.clear()
@@ -193,7 +194,15 @@ else: # Saved Profiles Mode
         st.info("No saved profiles found. Run a scan or create a manual batch in the sidebar first!")
     else:
         st.sidebar.header("Profiles")
-        p_selected = st.sidebar.selectbox("Select Profile", sorted(list(profiles.keys())))
+        avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.values()})
+        campus_opts = ["All"] + avail_colleges if len(avail_colleges) > 1 else avail_colleges
+        default_c_idx = campus_opts.index("FEC") if "FEC" in campus_opts else 0
+        selected_campus = st.sidebar.selectbox("Campus", campus_opts, index=default_c_idx, key="app_campus_filter")
+        filtered_profiles = [
+            k for k in sorted(profiles.keys())
+            if selected_campus == "All" or (profiles[k].get("college") or "FEC").upper() == selected_campus
+        ]
+        p_selected = st.sidebar.selectbox("Select Profile", filtered_profiles or sorted(list(profiles.keys())))
         profile_data = profiles[p_selected]
         is_prov = profile_data.get('is_provisional', False)
 

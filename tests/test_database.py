@@ -24,6 +24,7 @@ database.migrate_schema_v4()
 database.migrate_schema_v5()
 database.migrate_schema_v6()
 database.migrate_schema_v7()
+database.migrate_schema_v8()
 
 PROFILE = "test_profile"
 PRO_ID  = "99"
@@ -897,6 +898,78 @@ class TestSchemaAndAcid(unittest.TestCase):
         sem4_entry = [b for b in breakdown if b['semester'] == 4][0]
         # Adjusted CGPA at sem 4 should be 3.09 (matching official CGPA 3.09, delta 0.00)
         self.assertAlmostEqual(sem4_entry['computed_cgpa'], 3.09, delta=0.02)
+
+    def test_multi_college_schema_and_isolation(self):
+        """Wave 14 TDD: college metadata, senior isolation, and numeric reg_no collision safety."""
+        database.migrate_schema_v8()
+
+        # 1. Default college is 'FEC'; explicit college persists
+        database.save_profile_and_results(
+            "cse 08", "14", "21",
+            [make_result(681, name="FEC Student", gpa=3.9, cgpa=3.9)],
+            "1700", "1st Yr 1st Sem",
+        )
+        database.save_profile_and_results(
+            "mec cse 08", "14", "21",
+            [make_result(681, name="MEC Student", gpa=2.5, cgpa=2.5)],
+            "1769", "2nd Yr 1st Sem",
+            college="MEC",
+        )
+        database.save_provisional_profile("mec cse 09", "14", "22", [(682, "MEC Junior")], college="MEC")
+        database.save_provisional_profile("niter cse 08", "14", "21", [(450, "NITER Student")], college="NITER")
+
+        profiles = database.get_profiles()
+        self.assertEqual(profiles["cse 08"]["college"], "FEC")
+        self.assertEqual(profiles["mec cse 08"]["college"], "MEC")
+        self.assertEqual(profiles["mec cse 09"]["college"], "MEC")
+        self.assertEqual(profiles["niter cse 08"]["college"], "NITER")
+
+        # 2. Senior batch lookup must NEVER cross college boundaries
+        seniors_mec = database.get_senior_batch_profiles("mec cse 09")
+        self.assertIn("mec cse 08", seniors_mec)
+        self.assertNotIn("cse 08", seniors_mec)
+        self.assertNotIn("niter cse 08", seniors_mec)
+
+        # 3. Search across profiles must NOT merge identical reg_no from different colleges
+        found = database.search_students_across_profiles("681")
+        colleges_found = {r["college"] for r in found if r["reg_no"] == 681}
+        self.assertEqual(colleges_found, {"FEC", "MEC"})
+
+        # 4. get_student_data_for_exam must NOT leak prior CGPA across colleges sharing reg_no 681
+        mec_rows = database.get_student_data_for_exam("mec cse 08", "1769")
+        self.assertEqual(len(mec_rows), 1)
+        self.assertFalse(mec_rows[0]["has_prior"])
+        self.assertEqual(mec_rows[0]["momentum"], 0.0)
+
+    def test_cross_college_comparison(self):
+        """Wave 15 TDD: get_cross_batch_comparison compares multiple DU CSE campuses cleanly."""
+        database.migrate_schema_v8()
+        exam_name = "B.Sc. in Computer Science and Engineering 2nd year 1st Semester Examination of 2022"
+        database.save_profile_and_results(
+            "cse 08", "14", "21",
+            [make_result(1001, gpa=3.6, cgpa=3.5), make_result(1002, gpa=3.8, cgpa=3.7)],
+            "1769", exam_name, college="FEC",
+        )
+        database.save_profile_and_results(
+            "mec cse 08", "14", "21",
+            [make_result(674, gpa=3.2, cgpa=3.1), make_result(675, gpa=3.4, cgpa=3.3)],
+            "1769", exam_name, college="MEC",
+        )
+        database.save_profile_and_results(
+            "simt cse 08", "14", "21",
+            [make_result(801, gpa=2.9, cgpa=2.8)],
+            "1769", exam_name, college="SIMT",
+        )
+
+        comp = database.get_cross_batch_comparison(
+            ["cse 08", "mec cse 08", "simt cse 08"],
+            "2nd year 1st Semester",
+        )
+        self.assertEqual(set(comp.keys()), {"cse 08", "mec cse 08", "simt cse 08"})
+        self.assertAlmostEqual(comp["cse 08"]["mean_gpa"], 3.70, places=2)
+        self.assertAlmostEqual(comp["mec cse 08"]["mean_gpa"], 3.30, places=2)
+        self.assertAlmostEqual(comp["simt cse 08"]["mean_gpa"], 2.90, places=2)
+        self.assertEqual(comp["cse 08"]["honours_count"], 1)
 
 
 if __name__ == "__main__":

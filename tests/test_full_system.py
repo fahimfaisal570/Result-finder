@@ -20,6 +20,7 @@ db.migrate_schema_v4()
 db.migrate_schema_v5()
 db.migrate_schema_v6()
 db.migrate_schema_v7()
+db.migrate_schema_v8()
 
 import cli_scraper as cs
 
@@ -171,6 +172,47 @@ class TestFullSystem(unittest.TestCase):
         years = db.get_batch_first_participation_years(profile)
         # Should pick the one with highest student count (2023), not the one with lower count (2022)
         self.assertEqual(years.get(1), 2023)
+
+    def test_multi_college_scraper_helpers(self):
+        """Wave 14 TDD: college_to_initials, checksum reg gen, target_college filter, and dynamic report title."""
+        self.assertEqual(cs.college_to_initials("Faridpur Engineering College"), "FEC")
+        self.assertEqual(cs.college_to_initials("Mymensingh Engineering College"), "MEC")
+        self.assertEqual(cs.college_to_initials("National Institute of Textile Engineering and Research"), "NITER")
+        self.assertEqual(cs.college_to_initials("Shyamoli Engineering College"), "SEC")
+        self.assertEqual(cs.college_to_initials("Saic Institute of Management and Technology"), "SIMT")
+
+        # Modulo-10 checksum reg generator
+        regs = cs.generate_du_checksum_regs(2023, 52867, 52868)
+        self.assertEqual(len(regs), 2)
+        for r in regs:
+            self.assertEqual(len(r), 10)
+            self.assertEqual(sum(int(ch) for ch in r) % 10, 0)
+
+        # Case-insensitive exact College cell filtering
+        sample_html = """
+        <table>
+            <tr><th>College Name</th><td>Mymensingh Engineering College</td></tr>
+            <tr><th>Student's Name</th><td>Test Student</td></tr>
+            <tr><th>GPA</th><td>3.50</td></tr>
+        </table>
+        """
+        with patch("cli_scraper.make_request", return_value=sample_html):
+            res_mec, found_mec = cs.fetch_student_result(681, "14", "21", "1769", target_college="MEC")
+            self.assertTrue(found_mec)
+            self.assertIsNotNone(res_mec)
+            self.assertEqual(res_mec["College"], "Mymensingh Engineering College")
+
+            res_fec, found_fec = cs.fetch_student_result(681, "14", "21", "1769", target_college="FEC")
+            self.assertTrue(found_fec)
+            self.assertIsNone(res_fec)
+
+        # Dynamic college header in HTML report
+        html_mec = cs.generate_html_report(
+            [{"Registration No": 681, "Name": "A", "College": "Mymensingh Engineering College",
+              "Overall Result": "Promoted", "GPA": "3.50", "CGPA": "3.50", "Subjects": []}],
+            "2nd Yr 1st Sem",
+        )
+        self.assertIn("<h1>Mymensingh Engineering College</h1>", html_mec)
 
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.

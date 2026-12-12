@@ -31,6 +31,15 @@ if os.path.exists(CREDIT_MAP_PATH):
     except (json.JSONDecodeError, OSError) as e:
         logger.warning("Failed to load credit mapping from %s: %s", CREDIT_MAP_PATH, e)
 
+DU_COLLEGES = {
+    "FEC": "Faridpur Engineering College",
+    "MEC": "Mymensingh Engineering College",
+    "NITER": "National Institute of Textile Engineering and Research",
+    "SEC": "Shyamoli Engineering College",
+    "SIMT": "Saic Institute of Management and Technology",
+}
+
+
 def get_dept_from_profile(profile_name: str) -> str:
     """Map profile names like 'cse 09' or 'eee 09' to PDF department keys."""
     p = str(profile_name).lower()
@@ -110,7 +119,8 @@ def init_db():
                 name     TEXT PRIMARY KEY,
                 pro_id   TEXT NOT NULL,
                 sess_id  TEXT,
-                timestamp REAL
+                timestamp REAL,
+                college  TEXT NOT NULL DEFAULT 'FEC'
             );
 
             CREATE TABLE IF NOT EXISTS students (
@@ -551,15 +561,17 @@ def should_rescan(profile_name: str, exam_id: str, interval_minutes: int) -> boo
 
 
 def save_profile_and_results(profile_name: str, pro_id: str, sess_id: str,
-                              results_list: list, exam_id: str, exam_name: str):
+                              results_list: list, exam_id: str, exam_name: str,
+                              college: str = "FEC"):
     """
     Saves a newly scraped batch as a new profile.
     Uses BATCHING for cloud performance.
     """
+    college_norm = (college or "FEC").strip().upper()
     stmts = []
     stmts.append((
-        "INSERT OR REPLACE INTO profiles (name, pro_id, sess_id, timestamp, is_provisional, batch_source) VALUES (?, ?, ?, ?, 0, 'portal')",
-        (profile_name, pro_id, sess_id, time.time())
+        "INSERT OR REPLACE INTO profiles (name, pro_id, sess_id, timestamp, is_provisional, batch_source, college) VALUES (?, ?, ?, ?, 0, 'portal', ?)",
+        (profile_name, pro_id, sess_id, time.time(), college_norm)
     ))
 
     for res in results_list:
@@ -582,18 +594,20 @@ def save_profile_and_results(profile_name: str, pro_id: str, sess_id: str,
 
 
 def save_provisional_profile(profile_name: str, pro_id: str, sess_id: str,
-                             reg_list: list, batch_source: str = 'manual'):
+                             reg_list: list, batch_source: str = 'manual',
+                             college: str = "FEC"):
     """
     Creates a batch profile from a student roster WITHOUT requiring exam results.
     reg_list: list of reg_nos (int) or (reg_no, name) tuples.
     Students get name='Unknown' if name not provided.
     """
+    college_norm = (college or "FEC").strip().upper()
     stmts = []
     stmts.append((
         """INSERT OR REPLACE INTO profiles 
-           (name, pro_id, sess_id, timestamp, is_provisional, batch_source) 
-           VALUES (?, ?, ?, ?, 1, ?)""",
-        (profile_name, pro_id, sess_id, time.time(), batch_source)
+           (name, pro_id, sess_id, timestamp, is_provisional, batch_source, college) 
+           VALUES (?, ?, ?, ?, 1, ?, ?)""",
+        (profile_name, pro_id, sess_id, time.time(), batch_source, college_norm)
     ))
     for item in reg_list:
         if isinstance(item, (list, tuple)) and len(item) >= 2:
@@ -694,12 +708,13 @@ def get_profiles() -> dict:
     try:
         with get_connection() as conn:
             cur = conn.execute(
-                "SELECT name, pro_id, sess_id, timestamp, is_provisional, batch_source FROM profiles"
+                "SELECT name, pro_id, sess_id, timestamp, is_provisional, batch_source, COALESCE(college, 'FEC') FROM profiles"
             )
             for row in cur.fetchall():
                 p_name, pro_id, sess_id, ts = row[0], row[1], row[2], row[3]
                 is_prov = row[4] if len(row) > 4 else 0
                 b_source = row[5] if len(row) > 5 else 'portal'
+                college = (row[6] if len(row) > 6 and row[6] else 'FEC').upper()
                 profiles[p_name] = {
                     "pro_id": pro_id,
                     "sess_id": sess_id,
@@ -708,6 +723,7 @@ def get_profiles() -> dict:
                     "archived_regs": [],
                     "is_provisional": bool(is_prov),
                     "batch_source": b_source or 'portal',
+                    "college": college,
                 }
             if profiles:
                 # is_archived column added in v7; COALESCE handles older DBs gracefully
@@ -774,7 +790,8 @@ def search_students_across_profiles(query: str = "", filter_profile: str = None)
                        p.pro_id, p.is_provisional,
                        latest.gpa AS latest_gpa, latest.cgpa AS latest_cgpa,
                        COALESCE(latest.max_eid, 0) AS max_eid,
-                       COALESCE(ec.exam_count, 0) AS exam_count
+                       COALESCE(ec.exam_count, 0) AS exam_count,
+                       COALESCE(p.college, 'FEC') AS college
                 FROM students s
                 JOIN profiles p ON s.profile_name = p.name
                 LEFT JOIN (
@@ -813,13 +830,14 @@ def search_students_across_profiles(query: str = "", filter_profile: str = None)
             cur = conn.execute(sql, tuple(params))
             raw_rows = cur.fetchall()
 
-            # Group rows by (dept, reg_no) to detect readds across profiles in the same department
+            # Group rows by (college, dept, reg_no) to detect readds within the same campus/department
             grouped = defaultdict(list)
             for row in raw_rows:
                 p_name = row[3]
                 dept = get_dept_from_profile(p_name)
                 reg_no = row[0]
-                group_key = (dept, reg_no)
+                college = (row[10] if len(row) > 10 and row[10] else "FEC").upper()
+                group_key = (college, dept, reg_no)
                 grouped[group_key].append({
                     "reg_no": row[0],
                     "name": row[1] or f"Reg {row[0]}",
@@ -831,6 +849,7 @@ def search_students_across_profiles(query: str = "", filter_profile: str = None)
                     "latest_cgpa": round(float(row[7] or 0.0), 2),
                     "max_eid": int(row[8] or 0),
                     "exam_count": int(row[9] or 0),
+                    "college": college,
                 })
 
             for key, entries in grouped.items():
@@ -1026,8 +1045,14 @@ def get_student_data_for_exam(profile_name: str, exam_id: str) -> list:
         for r_no, subject_code, gp, ch in all_grades:
             grades_by_student[r_no].append((subject_code, gp, ch))
 
+        c_row = conn.execute(
+            "SELECT COALESCE(college, 'FEC') FROM profiles WHERE name=?",
+            (profile_name,)
+        ).fetchone()
+        target_college = (c_row[0] if c_row and c_row[0] else "FEC").upper()
+
         # Bulk query 2: Retrieve historical best grades up to this exam
-        # for dynamic CGPA calculation (used in fallback when CGPA is missing).
+        # scoped to the same campus and (reg_no, sess_id) to prevent pre-2022 reg_no collisions.
         historical_grades_by_student = defaultdict(list)
         try:
             exam_id_int = int(exam_id)
@@ -1047,34 +1072,42 @@ def get_student_data_for_exam(profile_name: str, exam_id: str) -> list:
             if matched_ids:
                 placeholders = ",".join(["?"] * len(matched_ids))
                 hist_cur = conn.execute(f"""
-                    SELECT reg_no, MAX(grade_point) as best_gp, credit_hours
-                    FROM subject_grades
-                    WHERE exam_id IN ({placeholders})
-                    GROUP BY reg_no, subject_code
-                """, tuple(matched_ids))
-                for r_no, best_gp, ch in hist_cur.fetchall():
-                    historical_grades_by_student[r_no].append((best_gp, ch))
+                    SELECT sg.reg_no, sg.sess_id, MAX(sg.grade_point) as best_gp, sg.credit_hours
+                    FROM subject_grades sg
+                    JOIN profiles p ON sg.profile_name = p.name
+                    WHERE sg.exam_id IN ({placeholders})
+                      AND COALESCE(p.college, 'FEC') = ?
+                    GROUP BY sg.reg_no, sg.sess_id, sg.subject_code
+                """, tuple(matched_ids) + (target_college,))
+                for r_no, r_sess, best_gp, ch in hist_cur.fetchall():
+                    historical_grades_by_student[(r_no, r_sess or 'AUTO')].append((best_gp, ch))
         except ValueError:
             # If exam_id is non-integer, historical query is skipped
             pass
 
-        # Bulk query 3: Retrieve prior CGPA from the most recent exam for each student globally
+        # Bulk query 3: Retrieve prior CGPA from the most recent exam for each student within the same campus
         prev_cgpa_map = {}
         try:
             exam_id_int = int(exam_id)
             prev_cur = conn.execute("""
-                SELECT er.reg_no, er.cgpa
+                SELECT er.reg_no, er.sess_id, er.cgpa
                 FROM exam_results er
+                JOIN profiles p ON er.profile_name = p.name
                 JOIN (
-                    SELECT reg_no, MAX(CAST(exam_id AS INTEGER)) as max_eid
-                    FROM exam_results
-                    WHERE CAST(exam_id AS INTEGER) < ?
-                    GROUP BY reg_no
-                ) latest ON er.reg_no = latest.reg_no AND CAST(er.exam_id AS INTEGER) = latest.max_eid
-            """, (exam_id_int,))
-            for r_no, p_cgpa in prev_cur.fetchall():
+                    SELECT er2.reg_no, er2.sess_id, MAX(CAST(er2.exam_id AS INTEGER)) as max_eid
+                    FROM exam_results er2
+                    JOIN profiles p2 ON er2.profile_name = p2.name
+                    WHERE CAST(er2.exam_id AS INTEGER) < ?
+                      AND COALESCE(p2.college, 'FEC') = ?
+                    GROUP BY er2.reg_no, er2.sess_id
+                ) latest ON er.reg_no = latest.reg_no
+                       AND er.sess_id = latest.sess_id
+                       AND CAST(er.exam_id AS INTEGER) = latest.max_eid
+                WHERE COALESCE(p.college, 'FEC') = ?
+            """, (exam_id_int, target_college, target_college))
+            for r_no, r_sess, p_cgpa in prev_cur.fetchall():
                 if p_cgpa and p_cgpa > 0:
-                    prev_cgpa_map[r_no] = p_cgpa
+                    prev_cgpa_map[(r_no, r_sess or 'AUTO')] = p_cgpa
         except (ValueError, TypeError):
             pass
 
@@ -1112,7 +1145,7 @@ def get_student_data_for_exam(profile_name: str, exam_id: str) -> list:
             # Fallback for missing CGPA IFF it was truly omitted in the scrape
             if (cgpa is None or cgpa == 0.0) and (raw_cgpa_str in ['-', '', 'None']):
                 # Dynamically calculate the retake-aware CGPA up to this specific exam instance
-                best_grades = historical_grades_by_student.get(reg_no)
+                best_grades = historical_grades_by_student.get((reg_no, sess_id or 'AUTO'))
                 if best_grades:
                     total_cgpa_points = sum((gp or 0.0) * (ch if ch is not None else 3.0) for gp, ch in best_grades if ch is None or ch > 0)
                     total_cgpa_credits = sum((ch if ch is not None else 3.0) for gp, ch in best_grades if ch is None or ch > 0)
@@ -1120,7 +1153,7 @@ def get_student_data_for_exam(profile_name: str, exam_id: str) -> list:
                         cgpa = round(total_cgpa_points / total_cgpa_credits, 2)
 
             # Calculate momentum compared to previous CGPA
-            prev_cgpa = prev_cgpa_map.get(reg_no, 0.0)
+            prev_cgpa = prev_cgpa_map.get((reg_no, sess_id or 'AUTO'), 0.0)
             has_prior = prev_cgpa > 0
             if has_prior and gpa > 0:
                 momentum = round(float(gpa) - float(prev_cgpa), 2)
@@ -2436,32 +2469,36 @@ def delete_exam(profile_name: str, exam_id: str):
 # Readd Detection Helpers
 # ---------------------------------------------------------------------------
 
+def _extract_batch_number(profile_name: str) -> int | None:
+    """Extract trailing batch number from profile names like 'cse 10' or 'mec cse 08'."""
+    m = re.search(r'(\d+)\s*$', str(profile_name).strip())
+    return int(m.group(1)) if m else None
+
+
 def get_senior_batch_profiles(profile_name: str) -> dict:
     """
-    Given a profile like 'cse 10', returns all profiles with the same
-    department prefix but a LOWER batch number (i.e. senior/older batches).
-    Example: 'cse 10' → returns {'cse 09': {...}, 'cse 08': {...}, ...}
+    Given a profile like 'cse 10' or 'mec cse 09', returns all profiles with the
+    same college and department but a LOWER batch number (senior/older batches).
     """
-    parts = profile_name.lower().split()
-    if len(parts) < 2:
+    batch_num = _extract_batch_number(profile_name)
+    if batch_num is None:
         return {}
-    dept_prefix = parts[0]
-    try:
-        batch_num = int(parts[1])
-    except ValueError:
-        return {}
+    dept_prefix = get_dept_from_profile(profile_name).lower()
 
     all_profiles = get_profiles()
+    target_college = (all_profiles.get(profile_name, {}).get("college") or "FEC").upper()
     senior = {}
     for p_name, p_data in all_profiles.items():
-        p_parts = p_name.lower().split()
-        if len(p_parts) >= 2 and p_parts[0] == dept_prefix:
-            try:
-                p_batch = int(p_parts[1])
-                if p_batch < batch_num:
-                    senior[p_name] = p_data
-            except ValueError:
-                continue
+        if p_name == profile_name:
+            continue
+        p_college = (p_data.get("college") or "FEC").upper()
+        if p_college != target_college:
+            continue
+        if get_dept_from_profile(p_name).lower() != dept_prefix:
+            continue
+        p_batch = _extract_batch_number(p_name)
+        if p_batch is not None and p_batch < batch_num:
+            senior[p_name] = p_data
     return senior
 
 
@@ -2498,8 +2535,9 @@ def rename_profile(old_name: str, new_name: str):
     with get_connection() as conn:
         # Insert new profile by copying old
         conn.execute("""
-            INSERT INTO profiles (name, pro_id, sess_id, timestamp)
-            SELECT ?, pro_id, sess_id, timestamp FROM profiles WHERE name=?
+            INSERT INTO profiles (name, pro_id, sess_id, timestamp, is_provisional, batch_source, college)
+            SELECT ?, pro_id, sess_id, timestamp, is_provisional, batch_source, COALESCE(college, 'FEC')
+            FROM profiles WHERE name=?
         """, (new_name, old_name))
         
         # Move all children to new profile
@@ -2933,7 +2971,7 @@ def migrate_schema_v6():
     """Retained as a no-op for schema version continuity after removing research tables."""
     pass
 
-_CURRENT_SCHEMA_VERSION = 7
+_CURRENT_SCHEMA_VERSION = 8
 _bootstrapped = False
 
 def migrate_schema_v7():
@@ -2946,6 +2984,16 @@ def migrate_schema_v7():
             conn.execute("ALTER TABLE students ADD COLUMN is_archived INTEGER DEFAULT 0")
         conn.commit()
     logger.info("Schema v7 migration complete.")
+
+
+def migrate_schema_v8():
+    """Adds college column to profiles table (default 'FEC') for multi-campus isolation."""
+    with get_connection() as conn:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(profiles)").fetchall()]
+        if 'college' not in cols:
+            conn.execute("ALTER TABLE profiles ADD COLUMN college TEXT NOT NULL DEFAULT 'FEC'")
+        conn.commit()
+    logger.info("Schema v8 migration complete.")
 
 
 def update_student_name(profile_name: str, reg_no: int, name: str, sess_id: str):
@@ -3006,6 +3054,7 @@ def _bootstrap():
     if current_v < 5: migrate_schema_v5()
     if current_v < 6: migrate_schema_v6()
     if current_v < 7: migrate_schema_v7()
+    if current_v < 8: migrate_schema_v8()
 
     set_meta_cache("schema_version", _CURRENT_SCHEMA_VERSION)
     _bootstrapped = True

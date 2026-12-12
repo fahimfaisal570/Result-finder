@@ -149,7 +149,13 @@ PAT_COLLEGE = re.compile(r'College\s*(?:Name)?\b.*?<td[^>]*>\s*(.*?)\s*</td>', r
 
 _KNOWN_ABBR = {
     'faridpur engineering college': 'FEC',
+    'mymensingh engineering college': 'MEC',
     'national institute of textile engineering and research': 'NITER',
+    'shyamoli engineering college': 'SEC',
+    'shyamoli textile engineering college': 'STEC',
+    'saic institute of management and technology': 'SIMT',
+    'saic institute of management & technology': 'SIMT',
+    'barishal engineering college': 'BEC',
     'dhaka university of engineering & technology': 'DUET',
     'rajshahi university of engineering & technology': 'RUET',
     'khulna university of engineering & technology': 'KUET',
@@ -490,10 +496,6 @@ def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all")
         return "PARSING_ERROR (No Table Found)", False
     
     is_student_found = True
-    if target_college != "all":
-        norm_html = re.sub(r'\s+', ' ', html.lower())
-        if target_college not in norm_html:
-            return None, is_student_found
     info = {'Registration No': reg_no, 'Name': 'Unknown', 'Overall Result': '-', 'GPA': '-', 'CGPA': '-', 'Pub Date': '-'}
     
     # Resilient Publication Date Extraction
@@ -512,12 +514,19 @@ def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all")
         else:
             return "PARSING_ERROR (Name Not Found)", False
 
-    # College / Institution extraction (for multi-college INST column)
+    # College / Institution extraction (for multi-college INST column & campus filtering)
     college_match = PAT_COLLEGE.search(html)
     if college_match:
         info['College'] = PAT_TAGS.sub('', college_match.group(1)).strip()
     else:
         info['College'] = ''
+
+    if target_college and str(target_college).strip().lower() != "all":
+        tc = str(target_college).strip().lower()
+        col_val = info['College'].lower()
+        col_abbr = college_to_initials(info['College']).lower()
+        if tc != col_abbr and tc not in col_val:
+            return None, is_student_found
 
     # Flexible GPA/CGPA Extraction
     gp_m = PAT_GPA_CGPA.findall(html)
@@ -687,7 +696,19 @@ def _report_css(root_id, extra_css="", h2_size="17px", h2_margin="22px 0 8px 0",
     """
 
 
-def generate_html_report(results, report_title, pro_id=None, sess_id=None):
+def _infer_college_title(results, college_title=None):
+    """Return explicit college_title or infer a clean <h1> header from result College fields."""
+    if college_title:
+        return college_title
+    colleges = {str(r.get('College', '')).strip() for r in (results or []) if str(r.get('College', '')).strip()}
+    if len(colleges) == 1:
+        return next(iter(colleges))
+    if len(colleges) > 1:
+        return "DU Constituent Engineering Colleges"
+    return "Faridpur Engineering College"
+
+
+def generate_html_report(results, report_title, pro_id=None, sess_id=None, college_title=None):
     """Builds a responsive HTML report optimized for Mobile."""
     
     # Sort results by Registration No
@@ -801,7 +822,8 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
         return sec_html
 
     # Block 1: Results Summary (Categorized)
-    html.append("<div class='report-block'><div class='title-section'><h1>Faridpur Engineering College</h1>")
+    header_college = _infer_college_title(results, college_title)
+    html.append(f"<div class='report-block'><div class='title-section'><h1>{header_college}</h1>")
     html.append(f"<h2>{report_title}</h2>")
     html.append(f"<span class='summary-text'>Official Batch Report &nbsp;|&nbsp; Generated: {timestamp_str}</span></div>")
     
@@ -849,6 +871,17 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
     
     html.append("</div></div>")
     return "".join(html)
+
+def generate_du_checksum_regs(year, suffix_start, suffix_end):
+    """Generate 10-digit DU Modulo-10 checksum registration numbers (YYYY + C + SSSSS)."""
+    y_str = str(year)
+    regs = []
+    for suffix in range(int(suffix_start), int(suffix_end) + 1):
+        s_str = str(suffix).zfill(5)
+        c = (10 - (sum(int(d) for d in y_str + s_str) % 10)) % 10
+        regs.append(f"{y_str}{c}{s_str}")
+    return regs
+
 
 def parse_range(range_str):
     if not range_str.strip(): return []
@@ -1224,7 +1257,7 @@ def parse_exam_semester_sort_key(record):
     return (abs_sem, is_extra, eid, ename_lower)
 
 
-def generate_retake_report(results, exam_name, return_html=False):
+def generate_retake_report(results, exam_name, return_html=False, college_title=None):
     """
     Renders a retake/improvement/special exam in per-student transcript style
     (same CSS as generate_transcript_report). Each student gets their own section.
@@ -1245,7 +1278,7 @@ def generate_retake_report(results, exam_name, return_html=False):
 
     html = "<div id='cli-retake-root'><style>" + css + "</style><div class='container'><div class='report-block'>"
     html += "<div class='title-section'>"
-    html += "<h1>Faridpur Engineering College</h1>"
+    html += f"<h1>{_infer_college_title(results, college_title)}</h1>"
     html += "<span class='summary-text'>{}</span><br>".format(exam_name)
     count_str = "No participants from this profile" if not results else "{} participant(s)".format(len(results))
     html += "<span class='summary-text'>{} &nbsp;|&nbsp; Generated: {}</span>".format(count_str, timestamp_str)
@@ -1407,7 +1440,7 @@ def generate_pdf_from_html(html_str):
     return bytes(pdf.output())
 
 
-def generate_transcript_report(records, title, name, return_html=False):
+def generate_transcript_report(records, title, name, return_html=False, college_title=None):
     if records:
         records.sort(key=parse_exam_semester_sort_key)
         
@@ -1431,7 +1464,7 @@ def generate_transcript_report(records, title, name, return_html=False):
 
     html = css_wrapped + "<div class='report-block'>"
     html += "<div class='title-section'>"
-    html += "<h1>Faridpur Engineering College</h1>"
+    html += f"<h1>{_infer_college_title(records, college_title)}</h1>"
     html += "<span class='summary-text'>Student Academic Transcript &nbsp;|&nbsp; Name: <b>{}</b> &nbsp;|&nbsp; Reg No: <b>{}</b></span><br>".format(str(name), str(reg_val))
     html += "<span class='summary-text'>Generated: {}</span>".format(timestamp_str)
     html += "</div>"

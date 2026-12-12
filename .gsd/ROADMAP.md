@@ -82,4 +82,24 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
   - [x] Task 13.4: Route transition alerts exclusively to fahimfaisal2657@gmail.com
   - [x] Task 13.5: Run health check verify script successfully
 
+- [x] Wave 14: Multi-College Foundation (Schema v8, Collision Fixes & Scraper Helpers)
+  - [x] Task 14.1: TDD tests for `college` metadata, senior isolation, and numeric `reg_no` collision safety
+  - [x] Task 14.2: Implement `migrate_schema_v8()` and `(college, reg_no, sess_id)` scoping in `database.py`
+  - [x] Task 14.3: Update `_KNOWN_ABBR` (MEC, NITER, SEC, SIMT), `target_college` filter, and dynamic report headers in `cli_scraper.py`
+
+- [x] Wave 15: Multi-Campus UI & Campus Comparison Tab
+  - [x] Task 15.1: TDD test for `get_cross_batch_comparison()` across multi-college CSE profiles
+  - [x] Task 15.2: Add Campus filters & selectors in `app.py`, `pages/results.py`, `pages/pending_finder.py`, and `pages/gpa_projection.py`
+  - [x] Task 15.3: Add Campus Comparison tab in `pages/analytics.py`
+
+- [x] Wave 16: Batches 07–09 DU CSE Backfill (Non-FEC Campuses)
+  - [x] Task 16.1: Implement and run `scripts/backfill_cse_07_09.py` (1–2000 iterative scan across main + 2 senior sessions)
+  - [x] Task 16.2: Audit `result_finder.db` for 9 non-FEC profiles with zero FEC contamination
+
+- [x] Wave 17: Multi-Campus Monitor Sync & CodeRabbit Verification Gate
+  - [x] Task 17.1: Add multi-campus FEC-only email guard to `exam_monitor/auto_pdf_mailer.py` and `v2_auto_sync.py`
+  - [x] Task 17.2: Sync non-FEC 07–09 profiles and FEC-only email guard to `main` branch locally (no push)
+  - [x] Task 17.3: Run full `pytest` (52/52) and update `.coderabbit/review_report.md`
+
+
 

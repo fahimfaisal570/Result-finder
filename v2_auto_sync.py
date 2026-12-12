@@ -78,11 +78,12 @@ def detect_and_add_readds(profile_name, pro_id, exam_id, exam_name, existing_res
 
     print(f"  [Readd] Probing {len(scan_tasks)} senior students against exam {exam_id}...")
 
+    p_college = db.get_profiles().get(profile_name, {}).get("college", "all")
     readd_results = cs.run_batch_scan_engine(
         tasks=scan_tasks,
         pro_id=pro_id,
         exam_id=exam_id,
-        target_college="all",
+        target_college="all" if p_college == "FEC" else p_college,
         num_threads=10
     )
 
@@ -292,11 +293,12 @@ def main():
                     
             print(f"Fetching results for {len(scan_tasks)} students...")
             
+            p_college = p_data.get("college", "all")
             results = cs.run_batch_scan_engine(
                 tasks=scan_tasks,
                 pro_id=pro_id,
                 exam_id=exam_id,
-                target_college="all",
+                target_college="all" if p_college == "FEC" else p_college,
                 num_threads=10
             )
             

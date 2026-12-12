@@ -30,4 +30,8 @@
 - Wave 11: Connection Pre-warming & Cold Start Optimization completed (21/21 tests pass, parallel connection pre-warming and Streamlit page-load cache-data warming implemented, verified safe)
 - Wave 12: Exam Monitor Concurrency and Reliability Hardening completed (22/22 tests pass, process atomic directory locking, timeout safety, and robust path resolution implemented, verified safe)
 - Wave 13: Isolated Portal Uptime Health Check Workflow completed (completely isolated portal_monitor/ suite with positive verification, CrowdSec handling, Actions state cache, and transaction emails implemented, verified safe)
+- Wave 14: Multi-College Foundation completed (`migrate_schema_v8`, `(college, reg_no, sess_id)` isolation, `cli_scraper.py` MEC/NITER/SEC/SIMT support)
+- Wave 15: Multi-Campus UI & Campus Comparison Tab completed (`pages/analytics.py` Campus Comparison tab + campus filters across pages)
+- Wave 16: Batches 07–09 DU CSE Backfill completed (9 non-FEC profiles populated in `result_finder.db` via 1–2000 scan)
+- Wave 17: Multi-Campus Monitor Sync & CodeRabbit Gate completed (52/52 tests pass, `main` + `v2` updated locally without pushing)
 

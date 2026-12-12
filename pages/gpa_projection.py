@@ -32,7 +32,15 @@ if not profiles:
 
 # --- Sidebar Filters ---
 st.sidebar.header("Filters")
-sorted_profile_names = sorted(list(profiles.keys()))
+avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.values()})
+campus_filter = st.sidebar.selectbox(
+    "Filter by Campus:",
+    ["All Campuses"] + avail_colleges
+)
+sorted_profile_names = sorted(
+    k for k, v in profiles.items()
+    if campus_filter == "All Campuses" or (v.get("college") or "FEC").upper() == campus_filter
+)
 profile_filter = st.sidebar.selectbox(
     "Filter by Batch (Optional):",
     ["All Batches"] + sorted_profile_names
@@ -236,7 +244,8 @@ def render_student_projection_card(row):
 
     with st.container(border=True):
         hdr_col1, hdr_col2, hdr_col3, hdr_col4 = st.columns([3, 1.2, 1.2, 1.8])
-        hdr_col1.markdown(f"**{name}** &nbsp; `{reg}` &nbsp; <span style='background:rgba(22, 163, 74, 0.15); color:#16A34A; padding:2px 8px; border-radius:12px; font-size:0.8rem; font-weight:600;'>{profile_name}</span>", unsafe_allow_html=True)
+        college_tag = (row.get("college") or profiles.get(profile_name, {}).get("college") or "FEC").upper()
+        hdr_col1.markdown(f"**{name}** &nbsp; `{reg}` &nbsp; <span style='background:rgba(59, 130, 246, 0.15); color:#3b82f6; padding:2px 8px; border-radius:12px; font-size:0.75rem; font-weight:600;'>{college_tag}</span> &nbsp; <span style='background:rgba(22, 163, 74, 0.15); color:#16A34A; padding:2px 8px; border-radius:12px; font-size:0.8rem; font-weight:600;'>{profile_name}</span>", unsafe_allow_html=True)
         hdr_col2.markdown(f"Latest GPA &nbsp;**{latest_gpa:.2f}**")
         hdr_col3.markdown(f"Latest CGPA &nbsp;**{latest_cgpa:.2f}**")
 

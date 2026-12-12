@@ -1,6 +1,6 @@
 # Code Rabbit Review Report
 **Author:** Senior Review Agent (Code Rabbit Superpower)
-**Target Branch / Commit:** `main` / `feat-trends-dynamic-toggle`
+**Target Branch / Commit:** `v2` / Multi-College DU CSE Support & Campus Comparison (Waves 14–17)
 
 ## Severity Breakdown
 - 🔴 **Critical**: 0
@@ -11,7 +11,7 @@
 ## Findings
 
 ### 🔴 Critical
-*None.*
+*None.* (Resolved pre-implementation: cross-college `get_senior_batch_profiles` isolation, pre-2022 numeric `reg_no` collision scoping in `get_student_data_for_exam` and `search_students_across_profiles`, and FEC-only head email guard in `exam_monitor/auto_pdf_mailer.py`.)
 
 ### 🟡 Major
 *None.*
@@ -20,12 +20,11 @@
 *None.*
 
 ### 🔵 Style/Info
-- **File:** `pages/analytics.py` (L1054-L1240)
-  - **Issue:** Multi-threaded deep analysis portal requests (`_run_deep_analysis`) take ~30–90 seconds for large cohorts.
-  - **Recommendation:** Cached in Streamlit `session_state` (`_trends_dynamic_{profile_name}`) so live scans only run on explicit user action ("Fetch Latest" button click).
+- **File:** `scripts/backfill_cse_07_09.py`
+  - **Note:** Scans `1–2000` per batch (`07`–`09`) across main + 2 immediate senior sessions in a single pass and partitions by `College Name`. Non-FEC batches `10–13` (10-digit Modulo-10 regs) are deferred; schema and UI are ready when added.
 
 ---
 ## Verification Summary
-- **Syntax**: `py_compile` clean.
-- **Color System**: Class median `#f59e0b` (gold, dashed, 3px width) clearly distinguishable from student lines (`#6366f1` static / `#22c55e` true GPA / `#f97316` official GPA).
-- **Code Reuse**: Reuses pre-existing `_run_deep_analysis` and `db.compute_per_semester_breakdown`.
+- **Tests:** `52/52` passed (`pytest -q`).
+- **Syntax:** `py_compile` clean across `app.py`, `database.py`, `cli_scraper.py`, `v2_auto_sync.py`, `exam_monitor/auto_pdf_mailer.py`, and all `pages/*.py`.
+- **DB Audit:** Verified 9 non-FEC CSE profiles (`mec cse 07..09`, `niter cse 07..09`, `sec cse 08..09`, `simt cse 09`) stored separately with `college` metadata and zero FEC contamination.
