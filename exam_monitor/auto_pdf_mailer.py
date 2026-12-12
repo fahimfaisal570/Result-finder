@@ -41,7 +41,7 @@ def _is_fec_profile(profile_name, p_data):
     if col:
         return col == "FEC"
     low = str(profile_name or "").strip().lower()
-    return not any(low.startswith(p + " ") for p in ("mec", "niter", "sec", "simt", "stec", "bec"))
+    return not any(low.startswith(p + " ") for p in ("mec", "niter", "sec", "simt", "stec"))
 
 
 def identify_all_batches_for_exam(pro_id, exam_name, exam_id=None):

@@ -17,6 +17,7 @@ exam_id         = params.get("exam_id", "")
 exam_name       = params.get("exam_name", "Examination")
 payload_b64     = params.get("payload", "") # Multi-batch payload
 batch_exams_b64 = params.get("batch_exams", "")
+target_college  = params.get("college", "all")
 
 if not exam_id and not batch_exams_b64:
     st.error("Missing Exam ID. Please navigate from the main dashboard.")
@@ -48,7 +49,10 @@ elif profile_name:
         if profile_name in profiles:
             p_data = profiles[profile_name]
             pro_id = p_data.get("pro_id")
-            sess_id = p_data.get("sess_id") 
+            sess_id = p_data.get("sess_id")
+            if target_college == "all":
+                p_col = (p_data.get("college") or "FEC").upper()
+                target_college = "all" if p_col == "FEC" else p_col 
             regs_raw = p_data.get("regs", [])
             for r in regs_raw:
                 if isinstance(r, (list, tuple)): regs.append((int(r[0]), str(r[1])))
@@ -198,6 +202,7 @@ else:
         exam_id=exam_id,
         all_sessions=sessions,
         progress_callback=update_progress,
+        target_college=target_college,
         num_threads=30
     )
 
@@ -236,24 +241,56 @@ else:
                 except Exception as e:
                     st.error(f"Failed to save analytics: {e}")
         else:
-            st.markdown("### Save results as a Profile")
-            st.caption("Name this scan to access it later from the main dashboard.")
-            
-            with st.form("save_profile_form"):
-                save_college = st.selectbox("Campus", options=list(db.DU_COLLEGES.keys()), key="save_profile_college")
-                batch_name = st.text_input("Profile Name", placeholder="e.g., cse 11 or mec cse 11")
-                submitted = st.form_submit_button("Save Profile Permanently", width='stretch')
-                
-                if submitted:
-                    if not batch_name:
-                        st.error("Please provide a name for the profile.")
-                    else:
+            st.markdown("### Save / Add Results to Campus Profile")
+            college_keys = list(db.DU_COLLEGES.keys())
+            default_col = target_college.upper() if target_college and target_college.upper() in college_keys else "FEC"
+            all_profiles_map = db.get_profiles()
+            campus_profiles = sorted(
+                k for k, v in all_profiles_map.items()
+                if (v.get("college") or "FEC").upper() == default_col and str(v.get("pro_id", "")) == str(pro_id)
+            )
+
+            save_mode = st.radio(
+                "Action",
+                ["Add to Existing Campus Profile", "Save as New Profile"] if campus_profiles else ["Save as New Profile"],
+                horizontal=True,
+                key="manual_save_mode"
+            )
+
+            if save_mode == "Add to Existing Campus Profile" and campus_profiles:
+                with st.form("merge_profile_form"):
+                    dest_profile = st.selectbox(f"Target {default_col} Profile", options=campus_profiles)
+                    merge_submitted = st.form_submit_button(f"Add {len(results)} Student(s) & Save Exam Results", width='stretch', type="primary")
+                    if merge_submitted:
                         try:
-                            db.save_profile_and_results(batch_name, pro_id, sess_id, results, exam_id, exam_name, college=save_college)
+                            for res in results:
+                                r_no = int(res.get('Registration No', res.get('Reg', 0)))
+                                r_name = str(res.get('Name', res.get('Student Name', 'Unknown')))
+                                r_sess = str(res.get('_sess_id', sess_id or 'AUTO'))
+                                if r_no > 0:
+                                    db.upsert_student(dest_profile, r_no, r_name, r_sess)
+                            db.save_exam_analytics_only(dest_profile, exam_id, exam_name, results)
                             st.cache_data.clear()
-                            st.success(f"Profile '{batch_name}' saved! You can now access it from the Sidebar.")
+                            st.success(f"Added/updated {len(results)} student(s) and exam results in '{dest_profile}' ({default_col})!")
                         except Exception as e:
-                            st.error(f"Failed to save profile: {e}")
+                            st.error(f"Failed to merge results: {e}")
+            else:
+                with st.form("save_profile_form"):
+                    col_idx = college_keys.index(default_col) if default_col in college_keys else 0
+                    save_college = st.selectbox("Campus", options=college_keys, index=col_idx, key="save_profile_college")
+                    batch_name = st.text_input("Profile Name", placeholder="e.g., cse 11 or mec cse 11")
+                    submitted = st.form_submit_button("Save Profile Permanently", width='stretch')
+                    
+                    if submitted:
+                        if not batch_name:
+                            st.error("Please provide a name for the profile.")
+                        else:
+                            try:
+                                db.save_profile_and_results(batch_name, pro_id, sess_id, results, exam_id, exam_name, college=save_college)
+                                st.cache_data.clear()
+                                st.success(f"Profile '{batch_name}' ({save_college}) saved! You can now access it from the Sidebar.")
+                            except Exception as e:
+                                st.error(f"Failed to save profile: {e}")
 
     # --- Download Buttons (Side by Side) ---
     col_dl1, col_dl2 = st.columns(2)

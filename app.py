@@ -91,6 +91,14 @@ if mode == "Interactive Scan":
             exam_id = None
 
     st.header("Start New Scan")
+
+    scan_campus = st.pills(
+        "Campus",
+        options=list(db.DU_COLLEGES.keys()),
+        default="FEC",
+        key="interactive_campus_pills"
+    ) or "FEC"
+    st.caption(f"Scanning for **{db.DU_COLLEGES[scan_campus]} ({scan_campus})**")
     
     if 'ra_items' not in st.session_state:
         st.session_state.ra_items = []
@@ -133,7 +141,7 @@ if mode == "Interactive Scan":
         
         if payload:
             payload_str = base64.b64encode(json.dumps(payload).encode()).decode()
-            res_url = f"/results?pro_id={pro_id}&exam_id={exam_id}&exam_name={_quote(exam_name)}&payload={payload_str}"
+            res_url = f"/results?pro_id={pro_id}&exam_id={exam_id}&exam_name={_quote(exam_name)}&college={_quote(scan_campus)}&payload={payload_str}"
             st.link_button(f"Run Scraper & View Results ({len(payload)} Batches)", url=res_url, width='stretch')
 
 else: # Saved Profiles Mode
@@ -146,7 +154,7 @@ else: # Saved Profiles Mode
     # --- Create Manual Batch in Sidebar ---
     with st.sidebar.expander("Create Manual Batch", expanded=False, icon=":material/construction:"):
         st.write("Create a provisional batch without portal results.")
-        PROFILE_NAME_PATTERN = re.compile(r'^(?:(?:mec|niter|sec|simt|stec|bec|fec)\s+)?(cse|eee|civil)\s+\d+$', re.IGNORECASE)
+        PROFILE_NAME_PATTERN = re.compile(r'^(?:(?:mec|niter|sec|simt|fec)\s+)?(cse|eee|civil)\s+\d+$', re.IGNORECASE)
         
         if st.session_state.pop("clear_prov_inputs", False):
             st.session_state.prov_name_input = ""
@@ -410,6 +418,52 @@ else: # Saved Profiles Mode
                             if 'add_student_sess_id' in st.session_state:
                                 del st.session_state['add_student_sess_id']
                             st.rerun()
+
+            # --- Rescan & Manage Profile (Remove Students / Delete Profile) ---
+            with st.expander("Rescan / Manage Profile", icon=":material/tune:"):
+                rescan_opts = list(exams_raw.keys())
+                rescan_eid = st.selectbox(
+                    "Rescan or Scan Any Exam for This Profile",
+                    options=rescan_opts,
+                    format_func=lambda eid: cs.format_exam_name(exams_raw[eid]),
+                    key=f"rescan_sel_{p_selected}"
+                )
+                if rescan_eid:
+                    rescan_url = f"/results?profile={_quote(p_selected)}&exam_id={rescan_eid}&exam_name={_quote(exams_raw[rescan_eid])}"
+                    st.link_button("Rescan Selected Exam", url=rescan_url, width='stretch')
+
+                st.divider()
+                p_regs_mgr = profile_data.get('regs', [])
+                if p_regs_mgr:
+                    stu_choices = {
+                        f"{(r[2] if isinstance(r, list) and len(r) > 2 else 'Unknown')} ({r[0] if isinstance(r, list) else r}) [{r[1] if isinstance(r, list) and len(r) > 1 else 'AUTO'}]": (
+                            int(r[0] if isinstance(r, list) else r),
+                            str(r[1] if isinstance(r, list) and len(r) > 1 else 'AUTO')
+                        )
+                        for r in p_regs_mgr
+                    }
+                    to_remove = st.multiselect(
+                        "Remove Student(s) from Profile",
+                        options=list(stu_choices.keys()),
+                        key=f"rm_stu_sel_{p_selected}"
+                    )
+                    if to_remove and st.button("Remove Selected Student(s)", key=f"rm_stu_btn_{p_selected}", width='stretch'):
+                        for lbl in to_remove:
+                            r_no, s_id = stu_choices[lbl]
+                            db.remove_student_from_profile(p_selected, r_no, s_id)
+                        st.cache_data.clear()
+                        st.success(f"Removed {len(to_remove)} student(s) from '{p_selected}'.")
+                        time.sleep(0.8)
+                        st.rerun()
+
+                st.divider()
+                del_confirm = st.checkbox(f"Confirm permanent delete of '{p_selected}'", key=f"del_prof_chk_{p_selected}")
+                if st.button("Delete Profile", type="primary", disabled=not del_confirm, key=f"del_prof_btn_{p_selected}", width='stretch'):
+                    db.delete_profile(p_selected)
+                    st.cache_data.clear()
+                    st.success(f"Deleted profile '{p_selected}'.")
+                    time.sleep(0.8)
+                    st.rerun()
  
     st.divider()
 
