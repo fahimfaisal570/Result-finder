@@ -82,7 +82,7 @@ def backfill_batch(batch_num: int, max_reg: int = 2000, num_threads: int = 25, d
     by_college = defaultdict(list)
     for r in raw_results:
         col_abbr = cs.college_to_initials(r.get("College", ""))
-        if col_abbr in ("FEC", "?", ""):
+        if col_abbr not in ("MEC", "NITER", "SEC", "SIMT"):
             continue
         by_college[col_abbr].append(r)
 
