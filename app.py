@@ -10,7 +10,7 @@ import database as db
 import ui_components as ui
 
 # --- Essential Design System ---
-st.set_page_config(page_title="Result Finder", page_icon="favicon.ico", layout="wide")
+st.set_page_config(page_title="EduNexus", page_icon="favicon.ico", layout="wide")
 ui.inject_essential_ui()
 
 # --- Logic Blocks ---
@@ -22,8 +22,8 @@ with logo_col:
         st.image("college_logo.png", width=85)
 with text_col:
     st.markdown(
-        '<div style="font-family: Outfit, sans-serif; font-size: 2.2rem; font-weight: 700; line-height: 1.1; color: var(--text-color);">'
-        'Result Finder <span style="font-size: 0.9rem; font-weight: 600; color: #16A34A; vertical-align: middle; margin-left: 4px;">PRO</span>'
+        '<div style="font-family: Outfit, sans-serif; font-size: 2.35rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; color: var(--text-color);">'
+        'Edu<span style="background: linear-gradient(135deg, #10b981 0%, #34d399 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Nexus</span>'
         '</div>',
         unsafe_allow_html=True
     )
@@ -48,9 +48,9 @@ if 'programs' not in st.session_state:
 # --- Sidebar ---
 with st.sidebar:
     st.markdown(
-        '<div style="font-family: Outfit, sans-serif; font-size: 1.1rem; font-weight: 600; '
-        'letter-spacing: -0.01em; padding: 0.5rem 0 0.75rem 0; opacity: 0.95;">'
-        'Result Finder PRO</div>',
+        '<div style="font-family: Outfit, sans-serif; font-size: 1.25rem; font-weight: 700; '
+        'letter-spacing: -0.02em; padding: 0.5rem 0 0.75rem 0; color: var(--text-color);">'
+        'Edu<span style="background: linear-gradient(135deg, #10b981 0%, #34d399 55%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Nexus</span></div>',
         unsafe_allow_html=True
     )
     mode = st.radio("Mode", ["Interactive Scan", "Saved Profiles"], index=1)
