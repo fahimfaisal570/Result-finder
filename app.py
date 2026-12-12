@@ -94,11 +94,14 @@ if mode == "Interactive Scan":
 
     scan_campus = st.pills(
         "Campus",
-        options=list(db.DU_COLLEGES.keys()),
+        options=list(db.DU_COLLEGES.keys()) + ["All"],
         default="FEC",
         key="interactive_campus_pills"
     ) or "FEC"
-    st.caption(f"Scanning for **{db.DU_COLLEGES[scan_campus]} ({scan_campus})**")
+    if scan_campus == "All":
+        st.caption("Scanning for **All Campuses** (no campus filter)")
+    else:
+        st.caption(f"Scanning for **{db.DU_COLLEGES[scan_campus]} ({scan_campus})**")
     
     if 'ra_items' not in st.session_state:
         st.session_state.ra_items = []
