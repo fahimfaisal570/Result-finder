@@ -1453,11 +1453,17 @@ with tabs[5]:
         for pname, stats in comp_data.items():
           col_code = (cse_profiles.get(pname, {}).get("college") or "FEC").upper()
           gpas = [float(g) for g in stats.get("gpa_list", []) if g is not None]
+          cgpas = [float(c) for c in stats.get("cgpa_list", []) if c is not None]
           total_stu = len(gpas)
+          total_cgpa_stu = len(cgpas)
           honours_cnt = sum(1 for g in gpas if g >= 3.5)
           below_3_cnt = sum(1 for g in gpas if g < 3.0)
+          cgpa_honours_cnt = sum(1 for c in cgpas if c >= 3.5)
+          cgpa_below_3_cnt = sum(1 for c in cgpas if c < 3.0)
           honours_pct = round(honours_cnt / total_stu * 100, 1) if total_stu else 0.0
           below_3_pct = round(below_3_cnt / total_stu * 100, 1) if total_stu else 0.0
+          cgpa_honours_pct = round(cgpa_honours_cnt / total_cgpa_stu * 100, 1) if total_cgpa_stu else 0.0
+          cgpa_below_3_pct = round(cgpa_below_3_cnt / total_cgpa_stu * 100, 1) if total_cgpa_stu else 0.0
           rows_cmp.append({
             "Campus": col_code,
             "Students": stats["students"],
@@ -1466,6 +1472,8 @@ with tabs[5]:
             "Pass Rate (%)": stats["pass_rate"],
             "Honours (>=3.5)": f"{honours_cnt} ({honours_pct}%)",
             "Below 3.0": f"{below_3_cnt} ({below_3_pct}%)",
+            "CGPA >=3.5": f"{cgpa_honours_cnt} ({cgpa_honours_pct}%)",
+            "CGPA <3.0": f"{cgpa_below_3_cnt} ({cgpa_below_3_pct}%)",
             "_is_fec": 0 if col_code == "FEC" else 1,
           })
           for g in gpas:
@@ -1490,7 +1498,7 @@ with tabs[5]:
               alt.value("#16A34A"),
               alt.value("#3b82f6"),
             ),
-            tooltip=["Campus", "Students", "Mean GPA", "Median GPA", "Pass Rate (%)", "Honours (>=3.5)", "Below 3.0"]
+            tooltip=["Campus", "Students", "Mean GPA", "Median GPA", "Pass Rate (%)", "Honours (>=3.5)", "Below 3.0", "CGPA >=3.5", "CGPA <3.0"]
           ).properties(height=340)
           st.altair_chart(bar_cmp, width='stretch')
 

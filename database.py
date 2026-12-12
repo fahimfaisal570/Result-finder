@@ -2875,17 +2875,20 @@ def get_cross_batch_comparison(profile_names: list[str], semester_pattern: str) 
         gpa_params.extend([profile, eid])
         
     query2 = f"""
-        SELECT profile_name, gpa
+        SELECT profile_name, gpa, cgpa
         FROM exam_results
         WHERE {" OR ".join(gpa_clauses)}
     """
     
     gpas_by_profile = defaultdict(list)
+    cgpas_by_profile = defaultdict(list)
     with get_connection() as conn:
         cur = conn.execute(query2, tuple(gpa_params))
-        for profile, gpa in cur.fetchall():
+        for profile, gpa, cgpa in cur.fetchall():
             if gpa is not None:
                 gpas_by_profile[profile].append(gpa)
+            if cgpa is not None:
+                cgpas_by_profile[profile].append(cgpa)
                 
     # 4. Compute statistics for each profile
     for profile, (eid, ename) in main_exams.items():
@@ -2900,7 +2903,8 @@ def get_cross_batch_comparison(profile_names: list[str], semester_pattern: str) 
             'median_gpa': round(statistics.median(gpas), 2),
             'pass_rate': round(sum(1 for s in gpas if s >= 2.0) / len(gpas) * 100, 1),
             'honours_count': sum(1 for s in gpas if s >= 3.75),
-            'gpa_list': gpas
+            'gpa_list': gpas,
+            'cgpa_list': cgpas_by_profile.get(profile, [])
         }
         
     return results
