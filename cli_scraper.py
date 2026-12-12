@@ -148,7 +148,6 @@ _KNOWN_ABBR = {
     'shyamoli textile engineering college': 'STEC',
     'saic institute of management and technology': 'SIMT',
     'saic institute of management & technology': 'SIMT',
-    'barishal engineering college': 'BEC',
     'dhaka university of engineering & technology': 'DUET',
     'rajshahi university of engineering & technology': 'RUET',
     'khulna university of engineering & technology': 'KUET',
