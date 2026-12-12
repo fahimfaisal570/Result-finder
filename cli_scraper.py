@@ -142,7 +142,13 @@ PAT_COLLEGE = re.compile(r'College\s*(?:Name)?\b.*?<td[^>]*>\s*(.*?)\s*</td>', r
 
 _KNOWN_ABBR = {
     'faridpur engineering college': 'FEC',
+    'mymensingh engineering college': 'MEC',
     'national institute of textile engineering and research': 'NITER',
+    'shyamoli engineering college': 'SEC',
+    'shyamoli textile engineering college': 'STEC',
+    'saic institute of management and technology': 'SIMT',
+    'saic institute of management & technology': 'SIMT',
+    'barishal engineering college': 'BEC',
     'dhaka university of engineering & technology': 'DUET',
     'rajshahi university of engineering & technology': 'RUET',
     'khulna university of engineering & technology': 'KUET',
@@ -512,10 +518,6 @@ def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all")
         return "PARSING_ERROR (No Table Found)", False
     
     is_student_found = True
-    if target_college != "all":
-        norm_html = re.sub(r'\s+', ' ', html.lower())
-        if target_college not in norm_html:
-            return None, is_student_found
     info = {'Registration No': reg_no, 'Name': 'Unknown', 'Overall Result': '-', 'GPA': '-', 'CGPA': '-', 'Pub Date': '-'}
     
     # Resilient Publication Date Extraction
@@ -534,12 +536,19 @@ def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all")
         else:
             return "PARSING_ERROR (Name Not Found)", False
 
-    # College / Institution extraction (for multi-college INST column)
+    # College / Institution extraction (for multi-college INST column & campus filtering)
     college_match = PAT_COLLEGE.search(html)
     if college_match:
         info['College'] = PAT_TAGS.sub('', college_match.group(1)).strip()
     else:
         info['College'] = ''
+
+    if target_college and str(target_college).strip().lower() != "all":
+        tc = str(target_college).strip().lower()
+        col_val = info['College'].lower()
+        col_abbr = college_to_initials(info['College']).lower()
+        if tc != col_abbr and tc not in col_val:
+            return None, is_student_found
 
     # Flexible GPA/CGPA Extraction
     gp_m = PAT_GPA_CGPA.findall(html)

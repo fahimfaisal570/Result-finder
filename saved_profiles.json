@@ -6410,5 +6410,1771 @@
       ]
     ],
     "is_provisional": true
+  },
+  "mec cse 07": {
+    "pro_id": "14",
+    "sess_id": "20",
+    "college": "MEC",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        830,
+        "19",
+        "Saadman Abdullah Mahee"
+      ],
+      [
+        833,
+        "19",
+        "JANNATUL FERDAWS RIYA"
+      ],
+      [
+        842,
+        "19",
+        "Md.Munzir Hossain"
+      ],
+      [
+        845,
+        "19",
+        "Md. Farhan Shahriar"
+      ],
+      [
+        849,
+        "19",
+        "M.A.A. WADUT CHOWDHURY"
+      ],
+      [
+        851,
+        "19",
+        "MAHFUZA MEHZABIN OISHI"
+      ],
+      [
+        855,
+        "19",
+        "MD. IMTIAJ UDDIN KHAN"
+      ],
+      [
+        857,
+        "19",
+        "Mehedi Hasan"
+      ],
+      [
+        1692,
+        "18",
+        "ARMAN FAKIR"
+      ]
+    ]
+  },
+  "niter cse 07": {
+    "pro_id": "14",
+    "sess_id": "20",
+    "college": "NITER",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        1565,
+        "20",
+        "Md. Rejwan Islam Rana"
+      ],
+      [
+        1567,
+        "20",
+        "Md. Redowanul Islam"
+      ],
+      [
+        1569,
+        "20",
+        "Tawfiqul Haq"
+      ],
+      [
+        1570,
+        "20",
+        "Anik Kumar Modak"
+      ],
+      [
+        1571,
+        "20",
+        "Sabikunnahar Mithila"
+      ],
+      [
+        1572,
+        "20",
+        "Md. Amir Hamza"
+      ],
+      [
+        1573,
+        "20",
+        "JAHEEN MD. ABRAR KHAN"
+      ],
+      [
+        1574,
+        "20",
+        "Md Zunaine Nashid"
+      ],
+      [
+        1575,
+        "20",
+        "Md. Samsul Alam Rumman"
+      ],
+      [
+        1578,
+        "20",
+        "Mst. Rima Begum"
+      ],
+      [
+        1579,
+        "20",
+        "Monjurul Hasan Asif"
+      ],
+      [
+        1580,
+        "20",
+        "AYSHA SIDDIKA SHATHE"
+      ],
+      [
+        1581,
+        "20",
+        "Md Shahoraiar Hossain"
+      ],
+      [
+        1582,
+        "20",
+        "Shohana Khanam Chanda"
+      ],
+      [
+        1583,
+        "20",
+        "BARNALI DEBNATH"
+      ],
+      [
+        1584,
+        "20",
+        "Md.Kowsar Ahmed"
+      ],
+      [
+        1585,
+        "20",
+        "Sagotam Kumar Rajbangshi"
+      ],
+      [
+        1586,
+        "20",
+        "Farzana Rashid Tonima"
+      ],
+      [
+        1587,
+        "20",
+        "MD TANJUM AN TASHRIF"
+      ],
+      [
+        1588,
+        "20",
+        "Mahmud Hassan Rabbi"
+      ],
+      [
+        1589,
+        "20",
+        "Md Moshiur Rahman Mortoza"
+      ],
+      [
+        1591,
+        "20",
+        "NAZIA MOBASHIRIN MUMU"
+      ],
+      [
+        1592,
+        "20",
+        "ANIKA TABASSUM"
+      ],
+      [
+        1593,
+        "20",
+        "Shahariar Hossain Mahir"
+      ],
+      [
+        1594,
+        "20",
+        "WORDHA SHIKDER"
+      ],
+      [
+        1595,
+        "20",
+        "MD. SAKIB HASAN"
+      ],
+      [
+        1596,
+        "20",
+        "Md Ibrahim Biplob"
+      ],
+      [
+        1597,
+        "20",
+        "WALIULLAH TOPU"
+      ],
+      [
+        1598,
+        "20",
+        "MD. NASIR UDDIN"
+      ],
+      [
+        1599,
+        "20",
+        "Sharmin Akhter Urmi"
+      ],
+      [
+        1600,
+        "20",
+        "KHAIRUNNESA  MEEM"
+      ],
+      [
+        1601,
+        "20",
+        "MD.HABIBULLAH"
+      ],
+      [
+        1602,
+        "20",
+        "Dipanjali Bhowmik"
+      ],
+      [
+        1603,
+        "20",
+        "MASHURA TABASSUM ROZA"
+      ],
+      [
+        1604,
+        "20",
+        "Maharabe Uddin Sarker Ovi"
+      ],
+      [
+        1606,
+        "20",
+        "Rahul Saha"
+      ],
+      [
+        1607,
+        "20",
+        "SAIMA SADIA TALUKDER"
+      ],
+      [
+        1609,
+        "20",
+        "Abu Huraira Tanmoy"
+      ],
+      [
+        1610,
+        "20",
+        "Amit Chowdhury"
+      ],
+      [
+        1611,
+        "20",
+        "Saptarshi Roy"
+      ],
+      [
+        1612,
+        "20",
+        "Fariha Rahman"
+      ],
+      [
+        1613,
+        "20",
+        "Mehedi Hasan"
+      ],
+      [
+        1614,
+        "20",
+        "MD. ALVE ALAM AUTHI"
+      ],
+      [
+        1615,
+        "20",
+        "Somaiya Akter"
+      ],
+      [
+        1616,
+        "20",
+        "MAHZABIN ZAHAN ANIKA"
+      ],
+      [
+        1617,
+        "20",
+        "Jahirul Amin Fahim"
+      ],
+      [
+        1619,
+        "20",
+        "MD.TARIKUL ISLAM TAMIM"
+      ],
+      [
+        1620,
+        "20",
+        "Nafisa Anjum"
+      ],
+      [
+        1621,
+        "20",
+        "MD. Fatin Anjum Adnan"
+      ],
+      [
+        1622,
+        "20",
+        "Suravi Akter"
+      ],
+      [
+        1623,
+        "20",
+        "SAKI AHMAD"
+      ],
+      [
+        1684,
+        "20",
+        "MD.SHOHANUR RAHMAN"
+      ],
+      [
+        1685,
+        "20",
+        "Akib hossain"
+      ]
+    ]
+  },
+  "mec cse 08": {
+    "pro_id": "14",
+    "sess_id": "21",
+    "college": "MEC",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        674,
+        "21",
+        "MD. ASADULLAH"
+      ],
+      [
+        675,
+        "21",
+        "Tamanna Yasmin"
+      ],
+      [
+        676,
+        "21",
+        "Tapu Mondal"
+      ],
+      [
+        677,
+        "21",
+        "MD. RAJIB"
+      ],
+      [
+        678,
+        "21",
+        "Sarhady Rahman"
+      ],
+      [
+        680,
+        "21",
+        "MD. FORHAD HOSSAIN ARAFAT"
+      ],
+      [
+        681,
+        "21",
+        "SAZIB HOSSAIN"
+      ],
+      [
+        682,
+        "21",
+        "MD. Fahim Istiaq Siam"
+      ],
+      [
+        684,
+        "21",
+        "Md: RAKIB AL MAHMUD"
+      ],
+      [
+        685,
+        "21",
+        "Md. Asifur Rahman"
+      ],
+      [
+        686,
+        "21",
+        "Sraboni Aktar"
+      ],
+      [
+        687,
+        "21",
+        "Hossain Bin Sayeed"
+      ],
+      [
+        690,
+        "21",
+        "TANJILA AFSANA PRANTI"
+      ],
+      [
+        692,
+        "21",
+        "Md.Asif Parvez Mahim"
+      ],
+      [
+        693,
+        "21",
+        "MD. ABDUL BASHED BAPPY"
+      ],
+      [
+        695,
+        "21",
+        "A.N.M Shafiullah Rafi"
+      ],
+      [
+        697,
+        "21",
+        "Sabina Yeasmin"
+      ],
+      [
+        698,
+        "21",
+        "FAISAL AHMED"
+      ],
+      [
+        699,
+        "21",
+        "Seemanto Sanam Dipto"
+      ],
+      [
+        701,
+        "21",
+        "Azizul Haque Jubayer"
+      ],
+      [
+        702,
+        "21",
+        "MD.YOUSUF HOSEN"
+      ],
+      [
+        703,
+        "21",
+        "Md. Sojibul Islam Rana"
+      ],
+      [
+        704,
+        "21",
+        "TANVIR AHAMMAD SHADIN"
+      ],
+      [
+        705,
+        "21",
+        "IFTEKHAR ISLAM"
+      ],
+      [
+        706,
+        "21",
+        "TANVIR AHMED MAHIN"
+      ],
+      [
+        707,
+        "21",
+        "SUZIT KUMAR PAUL"
+      ],
+      [
+        708,
+        "21",
+        "Akash Ghosh"
+      ],
+      [
+        709,
+        "21",
+        "ABDULLAH BIN ZIAD"
+      ],
+      [
+        711,
+        "21",
+        "Moyaj Bin Alamgir"
+      ],
+      [
+        712,
+        "21",
+        "SHEM BORMON"
+      ]
+    ]
+  },
+  "niter cse 08": {
+    "pro_id": "14",
+    "sess_id": "21",
+    "college": "NITER",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        442,
+        "21",
+        "MD. MAHMUDUL HASAN"
+      ],
+      [
+        443,
+        "21",
+        "Shourav das"
+      ],
+      [
+        444,
+        "21",
+        "Rosdania Ahmed"
+      ],
+      [
+        445,
+        "21",
+        "Shahrin Siraj Aurpi"
+      ],
+      [
+        446,
+        "21",
+        "Md. Hasan Nawab"
+      ],
+      [
+        447,
+        "21",
+        "AL MOMEN"
+      ],
+      [
+        451,
+        "21",
+        "Mst.Jannatul Mawa Anonna"
+      ],
+      [
+        452,
+        "21",
+        "MD. AHSAN KARIM"
+      ],
+      [
+        453,
+        "21",
+        "Md. Aslam Ahmed"
+      ],
+      [
+        454,
+        "21",
+        "Samiul Hasan"
+      ],
+      [
+        455,
+        "21",
+        "Mohammad Rakib Hossain"
+      ],
+      [
+        456,
+        "21",
+        "FOYSAL AHMED"
+      ],
+      [
+        457,
+        "21",
+        "Md. Sohag Hossain"
+      ],
+      [
+        458,
+        "21",
+        "Shovona Sutradhar"
+      ],
+      [
+        459,
+        "21",
+        "Md. Sanzid"
+      ],
+      [
+        460,
+        "21",
+        "TANJIM HASAN"
+      ],
+      [
+        461,
+        "21",
+        "Shibly sadik"
+      ],
+      [
+        462,
+        "21",
+        "ISRAT JAHAN"
+      ],
+      [
+        463,
+        "21",
+        "Abu Jamil Sarker"
+      ],
+      [
+        464,
+        "21",
+        "Afia Tabassum"
+      ],
+      [
+        465,
+        "21",
+        "MD. MOZAMMAL HOSSAIN TANVIR"
+      ],
+      [
+        466,
+        "21",
+        "Mst Moriom Akter Bithee"
+      ],
+      [
+        467,
+        "21",
+        "Laboni Akter"
+      ],
+      [
+        470,
+        "21",
+        "TOUHIDUL KABIR ALVEE"
+      ],
+      [
+        471,
+        "21",
+        "TAKWA JERIN"
+      ],
+      [
+        473,
+        "21",
+        "Ashik Iqbal"
+      ],
+      [
+        478,
+        "21",
+        "Feroj Miah"
+      ],
+      [
+        479,
+        "21",
+        "PROTIVA BOSE"
+      ],
+      [
+        480,
+        "21",
+        "Shahnaz Fateme Esha"
+      ],
+      [
+        482,
+        "21",
+        "Sajib Sannashi"
+      ],
+      [
+        483,
+        "21",
+        "Nishita Islam Nova"
+      ],
+      [
+        484,
+        "21",
+        "MD AHSANUL HASAN RIFAT"
+      ],
+      [
+        485,
+        "21",
+        "JANNATUL MAUA"
+      ],
+      [
+        486,
+        "21",
+        "MINHAJUL KARIM"
+      ],
+      [
+        487,
+        "21",
+        "MUHAMMAD MUNTASIR MAHAMUD ASHIF"
+      ],
+      [
+        488,
+        "21",
+        "MD. NAJMUL HOSSEN"
+      ],
+      [
+        489,
+        "21",
+        "S. M. RAWNAK MUNTASIR"
+      ],
+      [
+        490,
+        "21",
+        "Md. Irfanul Kabir Hira"
+      ],
+      [
+        491,
+        "21",
+        "ATAHAR NAYEEM"
+      ],
+      [
+        492,
+        "21",
+        "ASIF BIN ALAM"
+      ],
+      [
+        493,
+        "21",
+        "MD. ASIF HOSSAIN TALUKDER"
+      ],
+      [
+        496,
+        "21",
+        "ABDULLAH-AL-TOWSIF"
+      ],
+      [
+        497,
+        "21",
+        "Khandakar Asif Mahmud"
+      ],
+      [
+        498,
+        "21",
+        "MD. RAIHAN ALI"
+      ],
+      [
+        499,
+        "21",
+        "MD. ABUL ALA MOUDUDI"
+      ],
+      [
+        500,
+        "21",
+        "MST. ESRAT SULTANA MOZOMDER"
+      ],
+      [
+        501,
+        "21",
+        "SAGOR DAS"
+      ],
+      [
+        503,
+        "21",
+        "DIDARUL HAQUE DIDAR"
+      ],
+      [
+        504,
+        "21",
+        "IMTIAZ HOSSAIN"
+      ],
+      [
+        505,
+        "21",
+        "IBN SINA"
+      ],
+      [
+        506,
+        "21",
+        "RAUFA AFRIN ORPA"
+      ],
+      [
+        507,
+        "21",
+        "Shafee Ahmed"
+      ],
+      [
+        508,
+        "21",
+        "Al Kifayat Khan Shaon"
+      ],
+      [
+        1605,
+        "20",
+        "Ehatasamul Haque Adib"
+      ]
+    ]
+  },
+  "sec cse 08": {
+    "pro_id": "14",
+    "sess_id": "21",
+    "college": "SEC",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        555,
+        "21",
+        "Md. Hasibur Rahman"
+      ],
+      [
+        559,
+        "21",
+        "Walid Been Shahid"
+      ],
+      [
+        560,
+        "21",
+        "Koushik Islam Shakil"
+      ],
+      [
+        561,
+        "21",
+        "Tasfia Hossain Nourin"
+      ],
+      [
+        562,
+        "21",
+        "Galib Mahmud"
+      ],
+      [
+        563,
+        "21",
+        "Sadbin Mayaz"
+      ],
+      [
+        565,
+        "21",
+        "Md.Humayan Ahmed"
+      ],
+      [
+        566,
+        "21",
+        "Md. Saifur Rahman"
+      ],
+      [
+        567,
+        "21",
+        "Mst. Fariya Hossain"
+      ],
+      [
+        568,
+        "21",
+        "Mst. Tasnim Zaman Shormi"
+      ],
+      [
+        569,
+        "21",
+        "Hamade Hasan Alvi"
+      ],
+      [
+        570,
+        "21",
+        "Fatema Nasrin"
+      ],
+      [
+        571,
+        "21",
+        "Mehedi Hasan Mridul"
+      ],
+      [
+        573,
+        "21",
+        "Mim Akter"
+      ],
+      [
+        574,
+        "21",
+        "Tanvirul Islam"
+      ],
+      [
+        576,
+        "21",
+        "MD. HABIBUR RAHMAN"
+      ],
+      [
+        577,
+        "21",
+        "TOUFIKA TASNIM"
+      ],
+      [
+        578,
+        "21",
+        "Rayhan Hussain"
+      ],
+      [
+        579,
+        "21",
+        "Md. Imran Hasan"
+      ],
+      [
+        581,
+        "21",
+        "ANIKA FAREEN"
+      ],
+      [
+        583,
+        "21",
+        "Abdul Aowal Asif"
+      ],
+      [
+        584,
+        "21",
+        "Tagbirul Mohoshin"
+      ],
+      [
+        585,
+        "21",
+        "MD. MASUD ALAM"
+      ],
+      [
+        586,
+        "21",
+        "Fahad Uddin Azad"
+      ],
+      [
+        587,
+        "21",
+        "Md.Saimon Mia"
+      ],
+      [
+        590,
+        "21",
+        "Md. Abdul Latif Sumon"
+      ],
+      [
+        591,
+        "21",
+        "Hasibul Islam Niloy"
+      ]
+    ]
+  },
+  "mec cse 09": {
+    "pro_id": "14",
+    "sess_id": "22",
+    "college": "MEC",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        673,
+        "21",
+        "MD. Naymur Rahman"
+      ],
+      [
+        679,
+        "21",
+        "MD. RAKIBUL ISLAM"
+      ],
+      [
+        1292,
+        "22",
+        "Afifa Ahmed Tasnim"
+      ],
+      [
+        1293,
+        "22",
+        "Sohag Mia"
+      ],
+      [
+        1294,
+        "22",
+        "C. M Mahim Masrafi"
+      ],
+      [
+        1297,
+        "22",
+        "MD. Aminul Islam"
+      ],
+      [
+        1298,
+        "22",
+        "MD. MASFIQUN AHMED"
+      ],
+      [
+        1299,
+        "22",
+        "Masrur Ahmed Shinas"
+      ],
+      [
+        1301,
+        "22",
+        "MD. RAKIBUL ALAM TANVEEN"
+      ],
+      [
+        1302,
+        "22",
+        "Tawhid Ahmmed"
+      ],
+      [
+        1303,
+        "22",
+        "Munna Sarker"
+      ],
+      [
+        1304,
+        "22",
+        "Ajoy Roy"
+      ],
+      [
+        1305,
+        "22",
+        "Estiak Ahammed"
+      ],
+      [
+        1306,
+        "22",
+        "Tahmina Bahar khan Prome"
+      ],
+      [
+        1307,
+        "22",
+        "MD.ARFANUL HOQUE PIASH"
+      ],
+      [
+        1308,
+        "22",
+        "MD. Murad Mallik"
+      ],
+      [
+        1309,
+        "22",
+        "Md. Pavel Ahmed"
+      ],
+      [
+        1310,
+        "22",
+        "Md.Tohidul Islam"
+      ],
+      [
+        1311,
+        "22",
+        "Tasnia Rahman"
+      ],
+      [
+        1312,
+        "22",
+        "SADID ABRAR"
+      ],
+      [
+        1313,
+        "22",
+        "ABDULLAH AL SHAFI"
+      ],
+      [
+        1317,
+        "22",
+        "Asfaqur Rahman"
+      ],
+      [
+        1318,
+        "22",
+        "Kawser Ahmed Ratul"
+      ],
+      [
+        1320,
+        "22",
+        "Md. Abir Hossain"
+      ],
+      [
+        1323,
+        "22",
+        "Shamim Al Saime"
+      ],
+      [
+        1327,
+        "22",
+        "Fahima Akther"
+      ],
+      [
+        1329,
+        "22",
+        "Mosaddek Hossain Rohan"
+      ],
+      [
+        1332,
+        "22",
+        "MD. SHAZID AL HASAN"
+      ],
+      [
+        1334,
+        "22",
+        "Robi Ullah"
+      ],
+      [
+        1335,
+        "22",
+        "Md. Nasir Ahmed"
+      ],
+      [
+        1336,
+        "22",
+        "MD. SABBIR MORSHID SAFI"
+      ],
+      [
+        1337,
+        "22",
+        "SABBIR AHMMED SAKIB"
+      ],
+      [
+        1338,
+        "22",
+        "Niloy Pramanik"
+      ],
+      [
+        1340,
+        "22",
+        "DWEEN MOHAMMAD"
+      ],
+      [
+        1343,
+        "22",
+        "Nazerin Kabir"
+      ],
+      [
+        1344,
+        "22",
+        "ABDULLAH ZUBAYER TALUKDER"
+      ],
+      [
+        1408,
+        "22",
+        "Emon Mia"
+      ]
+    ]
+  },
+  "niter cse 09": {
+    "pro_id": "14",
+    "sess_id": "22",
+    "college": "NITER",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        476,
+        "21",
+        "Mahamud hasan Shuvo"
+      ],
+      [
+        494,
+        "21",
+        "MOHAMMAD MAMUN AR RASHID TASIN"
+      ],
+      [
+        510,
+        "21",
+        "Abida Sultana Meghla"
+      ],
+      [
+        511,
+        "21",
+        "G0BINDO ROY"
+      ],
+      [
+        710,
+        "22",
+        "ALISHA TALUKDER"
+      ],
+      [
+        711,
+        "22",
+        "CHINMOY BHAKTA"
+      ],
+      [
+        712,
+        "22",
+        "JUBAIR AHMAD"
+      ],
+      [
+        713,
+        "22",
+        "Hasnain Mahmud"
+      ],
+      [
+        714,
+        "22",
+        "Akib Hasan"
+      ],
+      [
+        715,
+        "22",
+        "Sumaiya Tabassum Mugdha"
+      ],
+      [
+        716,
+        "22",
+        "MANOBENDRA NATH RAY"
+      ],
+      [
+        717,
+        "22",
+        "Md: Mahmudul Hasan"
+      ],
+      [
+        718,
+        "22",
+        "MD HAKIM ALI"
+      ],
+      [
+        719,
+        "22",
+        "PRITOM MAJUMDER"
+      ],
+      [
+        720,
+        "22",
+        "Sadik hasan Kausar"
+      ],
+      [
+        721,
+        "22",
+        "MD. TASIK ISLAM"
+      ],
+      [
+        722,
+        "22",
+        "Zahrin Zarka Tasha"
+      ],
+      [
+        724,
+        "22",
+        "Nazifa Anjum Turna"
+      ],
+      [
+        725,
+        "22",
+        "F. M. Saif Hossain"
+      ],
+      [
+        727,
+        "22",
+        "Niloy Chandra Sarker"
+      ],
+      [
+        728,
+        "22",
+        "JUBAER"
+      ],
+      [
+        732,
+        "22",
+        "Md. Raihan Habib"
+      ],
+      [
+        733,
+        "22",
+        "NAZMUS SHAKIB NAHIYAN"
+      ],
+      [
+        734,
+        "22",
+        "Marufa Afroz"
+      ],
+      [
+        735,
+        "22",
+        "MD. RAYHANUL ALAM"
+      ],
+      [
+        736,
+        "22",
+        "Abdullah Al Fahad"
+      ],
+      [
+        737,
+        "22",
+        "IFTEKHAR AHMAD BHUIYAN MIRAJ"
+      ],
+      [
+        738,
+        "22",
+        "Md. Emamul Haque Shraban"
+      ],
+      [
+        739,
+        "22",
+        "MD. ABIR HABIB"
+      ],
+      [
+        742,
+        "22",
+        "MUSTAFIZUR RAHAMAN"
+      ],
+      [
+        743,
+        "22",
+        "Soumen Biswas"
+      ],
+      [
+        744,
+        "22",
+        "Afnan Rafin"
+      ],
+      [
+        745,
+        "22",
+        "Tasinul Islam"
+      ],
+      [
+        746,
+        "22",
+        "Md. Sadik Hasan Siam"
+      ],
+      [
+        747,
+        "22",
+        "Farhan Kabir Sifat"
+      ],
+      [
+        749,
+        "22",
+        "Md. Jubayer Ahmed Taif"
+      ],
+      [
+        750,
+        "22",
+        "Afia Tasnim Prottasha"
+      ],
+      [
+        751,
+        "22",
+        "Farhan Abdullah Tahmid"
+      ],
+      [
+        752,
+        "22",
+        "MD. Mushfiqur Rahman"
+      ],
+      [
+        755,
+        "22",
+        "Md Abu Said"
+      ],
+      [
+        756,
+        "22",
+        "Shawana Akter"
+      ],
+      [
+        757,
+        "22",
+        "Sadiya Islam"
+      ],
+      [
+        758,
+        "22",
+        "Md. Morshed Hossain Saidy"
+      ],
+      [
+        759,
+        "22",
+        "Mst. Suraya Akter Bonna"
+      ],
+      [
+        761,
+        "22",
+        "Md. Mahamudul Hassan Mim"
+      ],
+      [
+        762,
+        "22",
+        "MD. ADNAN SAKI"
+      ],
+      [
+        763,
+        "22",
+        "AMIT BANIK SURJO"
+      ],
+      [
+        764,
+        "22",
+        "Adnan Hassan"
+      ],
+      [
+        765,
+        "22",
+        "MEHANAZ ALAM"
+      ],
+      [
+        766,
+        "22",
+        "NAZMUL HOSSAIN"
+      ],
+      [
+        767,
+        "22",
+        "Mohsina Akter"
+      ],
+      [
+        768,
+        "22",
+        "Md Mydul Islam"
+      ],
+      [
+        769,
+        "22",
+        "Apurba Sutradhar"
+      ],
+      [
+        770,
+        "22",
+        "H. M. Ahsan Habib Kushal"
+      ],
+      [
+        771,
+        "22",
+        "THAMINA KHURSHED RIMJHIM"
+      ],
+      [
+        772,
+        "22",
+        "MD.Alif Bin Saudh"
+      ],
+      [
+        773,
+        "22",
+        "Md. Momit Hasan Saad"
+      ],
+      [
+        774,
+        "22",
+        "Md. Ashraful Islam"
+      ],
+      [
+        775,
+        "22",
+        "SABBIR AHAMMED SIAM"
+      ],
+      [
+        776,
+        "22",
+        "Sushmoy Nandi"
+      ],
+      [
+        778,
+        "22",
+        "Ayan Saha"
+      ],
+      [
+        779,
+        "22",
+        "Junayet Shiblu"
+      ],
+      [
+        780,
+        "22",
+        "Amartya Chowdhury Borno"
+      ],
+      [
+        781,
+        "22",
+        "Homayra Binte Harun Heme"
+      ],
+      [
+        782,
+        "22",
+        "Md Rayhan"
+      ],
+      [
+        783,
+        "22",
+        "Md. Moinul Hasan Akash"
+      ],
+      [
+        784,
+        "22",
+        "Md. Toukir Ahmed"
+      ],
+      [
+        785,
+        "22",
+        "Md. Arafath Rahman"
+      ],
+      [
+        787,
+        "22",
+        "MD SYMOON AL SIAM"
+      ],
+      [
+        788,
+        "22",
+        "Tahsina Rashid Prapti"
+      ],
+      [
+        789,
+        "22",
+        "EVA AKTER EMO"
+      ],
+      [
+        791,
+        "22",
+        "Zerin Afroz"
+      ],
+      [
+        792,
+        "22",
+        "TOWSIF ABRAR SAHIL"
+      ],
+      [
+        793,
+        "22",
+        "MST. SARMIN AHMED"
+      ],
+      [
+        794,
+        "22",
+        "MD MAHFUJUR RAHMAN MESBAH"
+      ],
+      [
+        798,
+        "22",
+        "Shahanur Rashid Shafin"
+      ],
+      [
+        799,
+        "22",
+        "Ek Nure Jannat-e Sovnom"
+      ],
+      [
+        800,
+        "22",
+        "Fatin Hasan"
+      ],
+      [
+        802,
+        "22",
+        "Md Tanvir Hasan Talukder"
+      ],
+      [
+        803,
+        "22",
+        "MST. ZANNATUL MAWA"
+      ],
+      [
+        805,
+        "22",
+        "Md. Arafat Hossain Sani"
+      ],
+      [
+        806,
+        "22",
+        "Muntasir Noor Tazim"
+      ],
+      [
+        807,
+        "22",
+        "Most. Umme Salma Khatune Jannat"
+      ],
+      [
+        808,
+        "22",
+        "FATEMA JANNAT EAFA"
+      ],
+      [
+        809,
+        "22",
+        "FATEH MOHAMMAD ALI TALUKDER"
+      ],
+      [
+        810,
+        "22",
+        "Mir Zaheen Waseet"
+      ],
+      [
+        811,
+        "22",
+        "MD.SAGOR AHMED"
+      ],
+      [
+        812,
+        "22",
+        "Anuarul Azim Sajid"
+      ],
+      [
+        813,
+        "22",
+        "MD.Ishtiak Ahamed Shuvra"
+      ],
+      [
+        1590,
+        "20",
+        "Rashfiya Farhim Miff"
+      ]
+    ]
+  },
+  "sec cse 09": {
+    "pro_id": "14",
+    "sess_id": "22",
+    "college": "SEC",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        557,
+        "21",
+        "Farhan Shahriar Polok"
+      ],
+      [
+        588,
+        "21",
+        "MD MUNNA HOSEN"
+      ],
+      [
+        589,
+        "21",
+        "MUHAMMAD ALAMGIR KABIR"
+      ],
+      [
+        1144,
+        "22",
+        "Araf Ibrahim"
+      ],
+      [
+        1145,
+        "22",
+        "Md.Sabbir Alam Bhuiyan"
+      ],
+      [
+        1148,
+        "22",
+        "Ahanaf Rashid Nahid"
+      ],
+      [
+        1149,
+        "22",
+        "L.K Mahmud Kabbo"
+      ],
+      [
+        1153,
+        "22",
+        "MD. MAHEDI HASAN"
+      ],
+      [
+        1154,
+        "22",
+        "REPON HASAN"
+      ],
+      [
+        1156,
+        "22",
+        "Khairun Nahar Sweety"
+      ],
+      [
+        1157,
+        "22",
+        "Md. Nahid Al Omar Akash"
+      ],
+      [
+        1158,
+        "22",
+        "Kabibur Rahman"
+      ],
+      [
+        1159,
+        "22",
+        "Jakir Hossain"
+      ],
+      [
+        1160,
+        "22",
+        "PALLAB GOMASTA"
+      ],
+      [
+        1161,
+        "22",
+        "Mahfuza Rahman Meem"
+      ],
+      [
+        1162,
+        "22",
+        "MD. SAJID FOYSAL"
+      ],
+      [
+        1163,
+        "22",
+        "Md. Jamal Uddin"
+      ],
+      [
+        1164,
+        "22",
+        "MD SHAKIL AHMMED"
+      ],
+      [
+        1165,
+        "22",
+        "Md Eyamin Mia"
+      ],
+      [
+        1167,
+        "22",
+        "Yeasin Kabir Afnan"
+      ],
+      [
+        1168,
+        "22",
+        "Trisha Akter"
+      ],
+      [
+        1169,
+        "22",
+        "Md. Al Rafi Sajjad"
+      ],
+      [
+        1170,
+        "22",
+        "HRIDOY AMIN MEHADI"
+      ],
+      [
+        1171,
+        "22",
+        "Mohammad Siam Mollah"
+      ],
+      [
+        1173,
+        "22",
+        "SHAH ISMAIL TALUKDAR"
+      ],
+      [
+        1176,
+        "22",
+        "Avijit Kumar Sur"
+      ],
+      [
+        1177,
+        "22",
+        "Jahidul Islam Nafi"
+      ],
+      [
+        1178,
+        "22",
+        "Nymul Hossain"
+      ],
+      [
+        1179,
+        "22",
+        "Tania Sardar Tanni"
+      ],
+      [
+        1180,
+        "22",
+        "Israt Afrin Monira"
+      ]
+    ]
+  },
+  "simt cse 09": {
+    "pro_id": "14",
+    "sess_id": "22",
+    "college": "SIMT",
+    "is_provisional": false,
+    "batch_source": "portal",
+    "regs": [
+      [
+        1409,
+        "22",
+        "Fahmida Rahman Mitu"
+      ],
+      [
+        1410,
+        "22",
+        "Md. Tarek Ullah"
+      ],
+      [
+        1412,
+        "22",
+        "Khandaker Afif"
+      ],
+      [
+        1415,
+        "22",
+        "Shakira Islam"
+      ],
+      [
+        1416,
+        "22",
+        "Sayeda Anzuman Ara"
+      ],
+      [
+        1417,
+        "22",
+        "A.U.M Alamin Abir"
+      ],
+      [
+        1418,
+        "22",
+        "SAMIHA NAWAR SAMIN"
+      ]
+    ]
   }
 }

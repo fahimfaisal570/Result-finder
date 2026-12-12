@@ -36,67 +36,73 @@ DEPT_EMAIL_SECRETS = {
     "14": "CSE_HEAD_EMAIL"    # CSE
 }
 
-def identify_batch_for_exam(pro_id, exam_name, exam_id=None):
-    """Dynamically finds the appropriate saved profile for an exam via empirical probing.
-    Bypasses session jam issues by testing one student from each profile against the portal."""
-    if not exam_id: 
-        return None, None
-        
+def _is_fec_profile(profile_name, p_data):
+    """Return True only when the profile belongs to Faridpur Engineering College."""
+    col = (p_data.get("college") or "").strip().upper()
+    if col:
+        return col == "FEC"
+    low = str(profile_name or "").strip().lower()
+    return not any(low.startswith(p + " ") for p in ("mec", "niter", "sec", "simt", "stec", "bec"))
+
+
+def identify_all_batches_for_exam(pro_id, exam_name, exam_id=None):
+    """Find ALL saved profiles (FEC + non-FEC campuses) that have results for exam_id."""
+    if not exam_id:
+        return []
+
     profiles_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saved_profiles.json")
     if not os.path.exists(profiles_path):
         print("saved_profiles.json not found")
-        return None, None
-        
+        return []
+
     try:
         with open(profiles_path, "r") as f:
             profiles = json.load(f)
     except Exception as e:
         print(f"Error loading profiles: {e}")
-        return None, None
+        return []
 
-    # Gather matching profiles
-    candidates = {}
-    for p_name, p_data in profiles.items():
-        if str(p_data.get("pro_id")) == str(pro_id) and len(p_data.get("regs", [])) > 0:
-            candidates[p_name] = p_data
-            
+    candidates = {
+        p_name: p_data for p_name, p_data in profiles.items()
+        if str(p_data.get("pro_id")) == str(pro_id) and len(p_data.get("regs", [])) > 0
+    }
     if not candidates:
-        return None, None
-        
-    print(f"Probing {len(candidates)} profiles to identify target batch for Exam {exam_id}...")
+        return []
+
+    print(f"Probing {len(candidates)} profiles to identify target batches for Exam {exam_id}...")
     cs.fetch_programs_and_sessions()
-    
-    # Sort candidates by session id descending (newest first) to optimize search
+
     sorted_candidates = sorted(candidates.items(), key=lambda x: int(x[1].get('sess_id', 0)), reverse=True)
-    
+    matched = []
     for p_name, p_data in sorted_candidates:
         sess_id = str(p_data.get("sess_id"))
         regs_raw = p_data.get("regs", [])
         is_provisional = bool(p_data.get("is_provisional"))
-
-        # Provisional profiles may have many absentees on first exam —
-        # probe more aggressively (up to 15 samples vs 5 for full profiles).
-        std_regs = []
-        for r in regs_raw:
-            std_regs.append(str(r[0]) if isinstance(r, (list, tuple)) else str(r))
-
+        std_regs = [str(r[0]) if isinstance(r, (list, tuple)) else str(r) for r in regs_raw]
         max_samples = len(std_regs) if is_provisional else 15
         step = max(1, len(std_regs) // max_samples)
         samples = std_regs[::step][:max_samples]
+        target_col = "all" if _is_fec_profile(p_name, p_data) else (p_data.get("college") or "all")
 
         for test_reg in samples:
-            res_data, success = cs.fetch_student_result(test_reg, pro_id, sess_id, exam_id)
-            # A profile 'owns' an exam if its students have valid results:
-            # either full semester subjects (>= 4) OR published GPA/Result (when subject grades are pending).
+            res_data, success = cs.fetch_student_result(test_reg, pro_id, sess_id, exam_id, target_college=target_col)
             if success and isinstance(res_data, dict):
                 has_subjects = len(res_data.get('Subjects', [])) >= 4
                 has_gpa_or_result = (res_data.get('GPA') not in ('-', None, '')) or (res_data.get('Overall Result') not in ('-', 'Unknown', None, ''))
                 if has_subjects or has_gpa_or_result:
                     print(f"Empirical Match! Profile '{p_name}' owns this exam.")
-                    return p_name, p_data
-                
-    print(f"Empirical probe failed. No profiles contain results for this exam.")
-    return None, None
+                    matched.append((p_name, p_data))
+                    break
+
+    if not matched:
+        print("Empirical probe failed. No profiles contain results for this exam.")
+    return matched
+
+
+def identify_batch_for_exam(pro_id, exam_name, exam_id=None):
+    """Backwards-compatible single-match wrapper around identify_all_batches_for_exam."""
+    matches = identify_all_batches_for_exam(pro_id, exam_name, exam_id=exam_id)
+    return matches[0] if matches else (None, None)
 
 
 def send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name):
@@ -344,13 +350,13 @@ def _mark_exam_grade_pending(pro_id, exam_id, exam_name, profile_name):
                     data = json.load(f)
             except Exception:
                 data = {}
-        data[str(exam_id)] = entry
+        data[f"{exam_id}_{profile_name}"] = entry
         with open(PENDING_GRADES_FILE, 'w') as f:
             json.dump(data, f, indent=4)
-    print(f'  [GradePending] Exam {exam_id} marked for deferred grade backfill.')
+    print(f'  [GradePending] Exam {exam_id} ({profile_name}) marked for deferred grade backfill.')
 
 
-def backfill_grades(exam_id):
+def backfill_grades(exam_key):
     # Re-scan a pending exam and queue a grade_backfill sync task for v2.
     # Called from monitor.py when the probe confirms grades are now available.
     # Does NOT re-send PDF or notify dept heads.
@@ -363,11 +369,12 @@ def backfill_grades(exam_id):
     except Exception:
         return False
 
-    entry = pending.get(str(exam_id))
+    entry = pending.get(str(exam_key))
     if not entry:
         return False
 
     pro_id       = entry['pro_id']
+    exam_id      = entry.get('exam_id', str(exam_key))
     exam_name    = entry['exam_name']
     profile_name = entry['profile_name']
 
@@ -437,23 +444,18 @@ def backfill_grades(exam_id):
             json.dump(existing_tasks, f)
 
     # Remove from pending
-    del pending[str(exam_id)]
+    del pending[str(exam_key)]
     with _file_write_lock:
         with open(PENDING_GRADES_FILE, 'w') as f:
             json.dump(pending, f, indent=4)
-    print(f'  [GradeBackfill] Exam {exam_id} removed from pending_grades.json.')
+    print(f'  [GradeBackfill] {exam_key} removed from pending_grades.json.')
     return True
 
 
-def process_and_mail(pro_id, dept_name, exam_id, exam_name):
-    print(f"\n--- Initiating Auto-Scan Flow for {exam_name} ---")
-    
-    profile_name, p_data = identify_batch_for_exam(pro_id, exam_name, exam_id=exam_id)
-    if not p_data:
-        print(f"No matching automated batch profile found for {exam_name}.")
-        return False
-        
-    print(f"Target Profile Locked: {profile_name}")
+def _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name, p_data):
+    is_fec = _is_fec_profile(profile_name, p_data)
+    target_college = "all" if is_fec else (p_data.get("college") or "all")
+    print(f"Target Profile Locked: {profile_name} (college={p_data.get('college', 'FEC')}, email_head={is_fec})")
     
     regs_raw = p_data.get("regs", [])
     if not regs_raw:
@@ -476,7 +478,7 @@ def process_and_mail(pro_id, dept_name, exam_id, exam_name):
         tasks=tasks,
         pro_id=pro_id,
         exam_id=exam_id,
-        target_college="all",
+        target_college=target_college,
         num_threads=10
     )
     
@@ -555,33 +557,36 @@ def process_and_mail(pro_id, dept_name, exam_id, exam_name):
         results.extend(readd_results)
         print(f"  [Readd] {len(readd_results)} readd student(s) merged into report.")
 
-    print("Generating Printable Thesis HTML format...")
-    # Inject profile_name into title so it appears nicely in the central PDF rendering engine
-    full_title = f"Department: {dept_name} | Exam: {exam_name} | Target Batch: {profile_name}"
-    html_report = cs.generate_html_report(results, full_title, pro_id=pro_id, sess_id=sess_id)
-    
-    import pdfkit  # Defer import for fast-boot optimization
-    print("📄 Rendering HTML to PDF Format...")
-    try:
-        # options to ensure CSS renders correctly and fits the page
-        options = {
-            'page-height': '5000mm', # Force continuous one-page scroll
-            'page-width': '230mm',  # Slightly wider for aesthetics
-            'margin-top': '0mm',
-            'margin-right': '0mm',
-            'margin-bottom': '0mm',
-            'margin-left': '0mm',
-            'encoding': "UTF-8",
-            'enable-local-file-access': None,
-            'quiet': ''
-        }
-        pdf_bytes = pdfkit.from_string(html_report, False, options=options)
-    except Exception as e:
-        print(f"PDF Generation failed: {e}")
-        return False
+    if is_fec:
+        print("Generating Printable Thesis HTML format...")
+        # Inject profile_name into title so it appears nicely in the central PDF rendering engine
+        full_title = f"Department: {dept_name} | Exam: {exam_name} | Target Batch: {profile_name}"
+        html_report = cs.generate_html_report(results, full_title, pro_id=pro_id, sess_id=sess_id)
         
-    print("Dispatching PDF via Secure Email...")
-    send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name)
+        import pdfkit  # Defer import for fast-boot optimization
+        print("📄 Rendering HTML to PDF Format...")
+        try:
+            # options to ensure CSS renders correctly and fits the page
+            options = {
+                'page-height': '5000mm', # Force continuous one-page scroll
+                'page-width': '230mm',  # Slightly wider for aesthetics
+                'margin-top': '0mm',
+                'margin-right': '0mm',
+                'margin-bottom': '0mm',
+                'margin-left': '0mm',
+                'encoding': "UTF-8",
+                'enable-local-file-access': None,
+                'quiet': ''
+            }
+            pdf_bytes = pdfkit.from_string(html_report, False, options=options)
+        except Exception as e:
+            print(f"PDF Generation failed: {e}")
+            return False
+            
+        print("Dispatching PDF via Secure Email...")
+        send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name)
+    else:
+        print(f"Skipping PDF email for non-FEC campus '{profile_name}' (syncing to v2 DB only).")
     
     # Mark for deferred grade backfill if subject grades were absent at scan time.
     if not _grades_available:
@@ -621,6 +626,20 @@ def process_and_mail(pro_id, dept_name, exam_id, exam_name):
     # -----------------------------------------------
 
     return True
+
+
+def process_and_mail(pro_id, dept_name, exam_id, exam_name):
+    print(f"\n--- Initiating Auto-Scan Flow for {exam_name} ---")
+    matches = identify_all_batches_for_exam(pro_id, exam_name, exam_id=exam_id)
+    if not matches:
+        print(f"No matching automated batch profile found for {exam_name}.")
+        return False
+
+    any_ok = False
+    for profile_name, p_data in matches:
+        if _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name, p_data):
+            any_ok = True
+    return any_ok
 
 if __name__ == "__main__":
     # Backfill runner: called by exam_monitor.yml when grades_ready=true.
