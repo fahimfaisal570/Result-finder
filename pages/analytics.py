@@ -1417,7 +1417,21 @@ with tabs[5]:
         "3rd year 1st Semester", "3rd year 2nd Semester",
         "4th year 1st Semester", "4th year 2nd Semester",
       ]
-      sel_sem_pat = st.selectbox("Semester:", sem_patterns, key="cmp_sem_sel")
+      batch_exam_names = [
+        (ex.get("exam_name") or "").lower()
+        for p in batch_groups.get(sel_batch, [])
+        for ex in db.get_exams_for_profile(p)
+      ]
+      latest_sem_idx = 0
+      for idx, pat in enumerate(sem_patterns):
+        if any(pat.lower() in ename for ename in batch_exam_names):
+          latest_sem_idx = idx
+      sel_sem_pat = st.selectbox(
+        "Semester:",
+        sem_patterns,
+        index=latest_sem_idx,
+        key=f"cmp_sem_sel_{sel_batch}"
+      )
 
     default_cmp_profiles = batch_groups.get(sel_batch, [])
     custom_cmp = st.multiselect(
@@ -1438,20 +1452,25 @@ with tabs[5]:
         dist_rows = []
         for pname, stats in comp_data.items():
           col_code = (cse_profiles.get(pname, {}).get("college") or "FEC").upper()
+          gpas = [float(g) for g in stats.get("gpa_list", []) if g is not None]
+          total_stu = len(gpas)
+          honours_cnt = sum(1 for g in gpas if g >= 3.5)
+          below_3_cnt = sum(1 for g in gpas if g < 3.0)
+          honours_pct = round(honours_cnt / total_stu * 100, 1) if total_stu else 0.0
+          below_3_pct = round(below_3_cnt / total_stu * 100, 1) if total_stu else 0.0
           rows_cmp.append({
             "Campus": col_code,
-            "Profile": pname,
             "Students": stats["students"],
             "Mean GPA": stats["mean_gpa"],
             "Median GPA": stats["median_gpa"],
             "Pass Rate (%)": stats["pass_rate"],
-            "Honours (>=3.75)": stats["honours_count"],
-            "Exam": stats["exam_name"],
+            "Honours (>=3.5)": f"{honours_cnt} ({honours_pct}%)",
+            "Below 3.0": f"{below_3_cnt} ({below_3_pct}%)",
             "_is_fec": 0 if col_code == "FEC" else 1,
           })
-          for g in stats.get("gpa_list", []):
-            if g and g > 0:
-              dist_rows.append({"Campus": f"{col_code} ({pname})", "GPA": float(g), "IsFEC": col_code == "FEC"})
+          for g in gpas:
+            if g > 0:
+              dist_rows.append({"Campus": f"{col_code} ({pname})", "GPA": g, "IsFEC": col_code == "FEC"})
 
         df_cmp = pd.DataFrame(rows_cmp).sort_values(["_is_fec", "Mean GPA"], ascending=[True, False]).drop(columns=["_is_fec"])
         st.dataframe(df_cmp, hide_index=True, width='stretch')
@@ -1471,7 +1490,7 @@ with tabs[5]:
               alt.value("#16A34A"),
               alt.value("#3b82f6"),
             ),
-            tooltip=["Campus", "Profile", "Students", "Mean GPA", "Median GPA", "Pass Rate (%)", "Honours (>=3.75)"]
+            tooltip=["Campus", "Students", "Mean GPA", "Median GPA", "Pass Rate (%)", "Honours (>=3.5)", "Below 3.0"]
           ).properties(height=340)
           st.altair_chart(bar_cmp, width='stretch')
 
@@ -1479,7 +1498,11 @@ with tabs[5]:
           st.markdown("#### GPA Spread Across Campuses")
           if dist_rows:
             df_dist = pd.DataFrame(dist_rows)
-            box_cmp = alt.Chart(df_dist).mark_boxplot(extent="min-max").encode(
+            box_cmp = alt.Chart(df_dist).mark_boxplot(
+              extent="min-max",
+              rule={"color": "#ef4444", "strokeWidth": 1.5},
+              ticks={"color": "#ef4444"},
+            ).encode(
               x=alt.X("Campus:N", title="Campus"),
               y=alt.Y("GPA:Q", scale=alt.Scale(domain=[1.5, 4.0], clamp=True), title="GPA"),
               color=alt.condition(
