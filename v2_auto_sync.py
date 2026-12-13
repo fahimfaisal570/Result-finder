@@ -20,27 +20,6 @@ def detect_and_add_readds(profile_name, pro_id, exam_id, exam_name, existing_res
       2. Saves the readd student's exam results to the analytics database.
       3. Returns a summary list for logging / notification.
     """
-    # --- Step 1: Build reference subject fingerprint from regular batch ---
-    subject_freq = {}
-    valid_student_count = 0
-    for r in existing_results:
-        subjects = r.get('Subjects', [])
-        if len(subjects) >= 4:
-            valid_student_count += 1
-            for s in subjects:
-                code = s.get('code', '').strip()
-                if code:
-                    subject_freq[code] = subject_freq.get(code, 0) + 1
-
-    if valid_student_count == 0:
-        print("  [Readd] Regular students have no subject breakdown yet (preliminary results mode).")
-        reference_codes = set()
-    else:
-        # Reference = subject codes taken by >=30% of valid regular students
-        min_freq = max(1, valid_student_count * 0.3)
-        reference_codes = {code for code, count in subject_freq.items() if count >= min_freq}
-        print(f"  [Readd] Reference fingerprint: {len(reference_codes)} subjects from {valid_student_count} regular students")
-
     # Build set of regs already covered (profile roster + current results)
     existing_regs = db.get_profile_student_regs(profile_name)
     for res in existing_results:
@@ -70,7 +49,7 @@ def detect_and_add_readds(profile_name, pro_id, exam_id, exam_name, existing_res
             if reg not in existing_regs:
                 scan_tasks.append((reg, sid, str(exam_id)))
                 reg_to_source[reg] = sp_name
-                existing_regs.add(reg)  # prevent cross-profile duplicates
+                existing_regs.add(reg)
 
     if not scan_tasks:
         print("  [Readd] All senior students already accounted for.")
@@ -87,38 +66,14 @@ def detect_and_add_readds(profile_name, pro_id, exam_id, exam_name, existing_res
         num_threads=10
     )
 
-    # --- Step 4: Subject-overlap ghost filter ---
-    filtered_readds = []
+    # --- Shared subject-overlap ghost filter ---
+    _, readd_results, skipped_guests = cs.filter_readd_candidates(readd_results, reference_results=existing_results)
     for r in readd_results:
         reg = r.get('Registration No', r.get('Reg', '?'))
-        name = r.get('Name', 'Unknown')
-        subjects = r.get('Subjects', [])
-
-        if reference_codes:
-            if len(subjects) < 4:
-                continue
-
-            candidate_codes = {s.get('code', '').strip() for s in subjects if s.get('code', '').strip()}
-            overlap = candidate_codes & reference_codes
-            overlap_ratio = len(overlap) / len(reference_codes) if reference_codes else 0
-
-            candidate_subject_count = len(candidate_codes)
-            reference_subject_count = len(reference_codes)
-            subject_load_ratio = candidate_subject_count / reference_subject_count if reference_subject_count else 0
-
-            if overlap_ratio >= 0.5 and subject_load_ratio >= 0.7:
-                filtered_readds.append(r)
-                print(f"    [READD] {name} ({reg}) - {len(overlap)}/{len(reference_codes)} subject overlap ({overlap_ratio:.0%})")
-            else:
-                print(f"    [IMPROVEMENT GUEST / GHOST] {name} ({reg}) - {candidate_subject_count}/{reference_subject_count} subjects ({subject_load_ratio:.0%} load), {overlap_ratio:.0%} overlap -> skipped")
-        else:
-            # Subjects pending: accept senior students with confirmed GPA or overall status in main exam
-            has_valid = (r.get('GPA') not in ('-', None, '')) or (r.get('Overall Result') not in ('-', 'Unknown', None, ''))
-            if has_valid:
-                filtered_readds.append(r)
-                print(f"    [READD-PRELIMINARY] {name} ({reg}) - confirmed in main exam (grades pending)")
-    
-    readd_results = filtered_readds
+        print(f"    [READD] {r.get('Name', 'Unknown')} ({reg})")
+    for r in skipped_guests:
+        reg = r.get('Registration No', r.get('Reg', '?'))
+        print(f"    [IMPROVEMENT GUEST / GHOST] {r.get('Name', 'Unknown')} ({reg}) -> skipped")
 
     if not readd_results:
         print("  [Readd] No readd students with valid results detected.")

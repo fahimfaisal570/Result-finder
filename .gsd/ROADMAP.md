@@ -101,5 +101,21 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
   - [x] Task 17.2: Sync non-FEC 07–09 profiles and FEC-only email guard to `main` branch locally (no push)
   - [x] Task 17.3: Run full `pytest` (52/52) and update `.coderabbit/review_report.md`
 
+- [x] Wave 18: Shared Re-Add Filter, Campus Partitioner & Safe Merge DB Helper
+  - [x] Task 18.1: Extract `filter_readd_candidates`, `infer_batch_number`, `default_campus_profile_name`, and `partition_results_by_campus` into `cli_scraper.py` (reused by `v2_auto_sync.py`)
+  - [x] Task 18.2: Add cascade-safe `save_or_merge_campus_profile` in `database.py` and payload `(reg, sess)` deduplication in `pages/results.py`
+
+- [x] Wave 19: Interactive Scan All-Campus & Senior Re-Add Mod-10 UI
+  - [x] Task 19.1: Add per-row Search Method (`Standard Range / List` vs `Fixed-Digit Pattern (10-Digit)`) to `Senior Re-adds` in `app.py`
+  - [x] Task 19.2: Add `Pre-fill 2 Immediate Senior Batches` helper with cohort-year mode auto-selection (`<2022` Range, `>=2022` Mod-10) in `All` campus mode
+
+- [x] Wave 20: One-Click All-Campus Provisioning & Main-Exam Batch Scan
+  - [x] Task 20.1: Add guest-filter review, campus grouping, and per-campus `New Profile` / `Exists — Safe Merge` preview in `pages/results.py`
+  - [x] Task 20.2: Implement one-click creation/merge + `classify_exams()` detection + single-pass main-exam batch scan per discovered roster
+
+- [x] Wave 21: Cloud-to-Local Sync Bundle (`.json`) & Verification Gate
+  - [x] Task 21.1: Add `export_profiles_bundle` / `import_profiles_bundle` (`database.py`), download button (`pages/results.py`), and local sidebar importer (`app.py`)
+  - [x] Task 21.2: Add unit tests (`tests/test_full_system.py`) and verify `py_compile` + `pytest -q` (56/56 pass)
+
 
 

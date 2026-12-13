@@ -174,6 +174,93 @@ def college_to_initials(name):
     abbr = ''.join(w[0].upper() for w in words if w not in _ABBR_STOP)
     return abbr or '?'
 
+def infer_batch_number(sess_label):
+    """Infer DU batch number (e.g. '22-23' -> 10, '24-25' -> 12) from a session label."""
+    s = str(sess_label or "").strip()
+    m4 = re.search(r"(20\d{2})", s)
+    if m4:
+        batch = int(m4.group(1)) - 2012
+        return batch if batch > 0 else None
+    m2 = re.match(r"^(\d{2})\s*[-/]", s)
+    if m2:
+        batch = 2000 + int(m2.group(1)) - 2012
+        return batch if batch > 0 else None
+    return None
+
+def default_campus_profile_name(campus_abbr, dept, batch_num):
+    """Build canonical profile name ('cse 10' for FEC, 'mec cse 10' for other campuses)."""
+    abbr = str(campus_abbr or "FEC").strip().upper()
+    d = str(dept or "cse").strip().lower()
+    b = f"{int(batch_num):02d}"
+    return f"{d} {b}" if abbr == "FEC" else f"{abbr.lower()} {d} {b}"
+
+def partition_results_by_campus(results):
+    """Group portal result dicts by campus initials via college_to_initials()."""
+    grouped = {}
+    for r in (results or []):
+        abbr = college_to_initials(r.get("College", ""))
+        if abbr == "?":
+            abbr = "UNKNOWN"
+        grouped.setdefault(abbr, []).append(r)
+    return grouped
+
+def filter_readd_candidates(results, main_sess_id=None, reference_results=None):
+    """Partition results into (main_results, valid_readds, skipped_guests) using subject-load fingerprinting."""
+    if reference_results is None:
+        if main_sess_id is not None:
+            main_results = [r for r in results if str(r.get('_sess_id', main_sess_id)) == str(main_sess_id)]
+            senior_candidates = [r for r in results if str(r.get('_sess_id', main_sess_id)) != str(main_sess_id)]
+        else:
+            main_results = list(results)
+            senior_candidates = []
+        ref_pool = main_results
+    else:
+        main_results = []
+        senior_candidates = list(results)
+        ref_pool = reference_results
+
+    subject_freq = {}
+    valid_student_count = 0
+    for r in ref_pool:
+        subjects = r.get('Subjects', [])
+        if len(subjects) >= 4:
+            valid_student_count += 1
+            for s in subjects:
+                code = s.get('code', '').strip()
+                if code:
+                    subject_freq[code] = subject_freq.get(code, 0) + 1
+
+    if valid_student_count > 0:
+        min_freq = max(1, valid_student_count * 0.3)
+        reference_codes = {code for code, count in subject_freq.items() if count >= min_freq}
+    else:
+        reference_codes = set()
+
+    valid_readds = []
+    skipped_guests = []
+    for r in senior_candidates:
+        subjects = r.get('Subjects', [])
+        if reference_codes:
+            if len(subjects) < 4:
+                skipped_guests.append(r)
+                continue
+            candidate_codes = {s.get('code', '').strip() for s in subjects if s.get('code', '').strip()}
+            overlap = candidate_codes & reference_codes
+            overlap_ratio = len(overlap) / len(reference_codes)
+            subject_load_ratio = len(candidate_codes) / len(reference_codes)
+            if overlap_ratio >= 0.5 and subject_load_ratio >= 0.7:
+                valid_readds.append(r)
+            else:
+                skipped_guests.append(r)
+        else:
+            has_valid = (r.get('GPA') not in ('-', None, '')) or (r.get('Overall Result') not in ('-', 'Unknown', None, ''))
+            if has_valid:
+                valid_readds.append(r)
+            else:
+                skipped_guests.append(r)
+
+    return main_results, valid_readds, skipped_guests
+
 _stealth_lock = None
 
 def get_stealth_lock():

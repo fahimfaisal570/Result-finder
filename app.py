@@ -99,7 +99,7 @@ if mode == "Interactive Scan":
         key="interactive_campus_pills"
     ) or "FEC"
     if scan_campus == "All":
-        st.caption("Scanning for **All Campuses** (no campus filter)")
+        st.caption("Scanning for **All Campuses** — discover main + senior re-add cohorts together, then split & create per-campus profiles and batch-scan main exams on the results page.")
     else:
         st.caption(f"Scanning for **{db.DU_COLLEGES[scan_campus]} ({scan_campus})**")
     
@@ -127,15 +127,40 @@ if mode == "Interactive Scan":
     
     st.divider()
     st.markdown("**Senior Re-adds**")
+    s_options = list(st.session_state.sessions.values())
     to_delete = []
     for i, ra in enumerate(st.session_state.ra_items):
         r_col1, r_col2, r_col3 = st.columns([3, 2, 0.5])
-        with r_col1:
-            ra['range'] = st.text_input(f"Range {i+1}", value=ra['range'], key=f"ra_range_{i}")
         with r_col2:
-            s_options = list(st.session_state.sessions.values())
-            s_idx = s_options.index(ra['sess']) if ra['sess'] in s_options else 0
+            s_idx = s_options.index(ra['sess']) if ra.get('sess') in s_options else 0
             ra['sess'] = st.selectbox(f"Session {i+1}", options=s_options, index=s_idx, key=f"ra_sess_{i}")
+        with r_col1:
+            ra_mode_key = f"ra_mode_{i}"
+            if ra_mode_key not in st.session_state:
+                b_num_ra = cs.infer_batch_number(ra['sess'])
+                st.session_state[ra_mode_key] = (
+                    "Fixed-Digit Pattern (10-Digit)"
+                    if (ra.get('mode') == "Fixed-Digit Pattern (10-Digit)" or (b_num_ra is not None and b_num_ra >= 10))
+                    else "Standard Range / List"
+                )
+            ra_mode = st.radio(
+                f"Senior {i+1} Search Method",
+                ["Standard Range / List", "Fixed-Digit Pattern (10-Digit)"],
+                horizontal=True,
+                key=ra_mode_key
+            )
+            ra['mode'] = ra_mode
+            if ra_mode == "Standard Range / List":
+                ra['range'] = st.text_input(f"Range {i+1}", value=ra.get('range', ''), placeholder="e.g., 1-2000", key=f"ra_range_{i}")
+                ra['iters'] = 0
+                ra['_ok'] = True
+            else:
+                ra_tok, ra_it, ra_ok = ui.render_pattern_search_input(f"interactive_ra_{i}")
+                if not ra_tok and not st.session_state.get(f"interactive_ra_{i}_pattern_mask", "").strip():
+                    ra_ok = True
+                ra['range'] = ra_tok
+                ra['iters'] = ra_it
+                ra['_ok'] = ra_ok
         with r_col3:
             st.write("") 
             if st.button("", key=f"ra_del_{i}", icon=":material/delete:"):
@@ -144,25 +169,45 @@ if mode == "Interactive Scan":
     if to_delete:
         for idx in sorted(to_delete, reverse=True):
             st.session_state.ra_items.pop(idx)
+        for k in list(st.session_state.keys()):
+            if k.startswith(("ra_mode_", "ra_range_", "ra_sess_", "interactive_ra_")):
+                del st.session_state[k]
         st.rerun()
 
-    if st.button("Add Senior Batch Range"):
-        st.session_state.ra_items.append({'range': '', 'sess': session_name})
-        st.rerun()
+    ra_btn_cols = st.columns([1, 1]) if scan_campus == "All" else [st.container()]
+    with ra_btn_cols[0]:
+        if st.button("Add Senior Batch Range", width='stretch'):
+            st.session_state.ra_items.append({'range': '', 'sess': session_name})
+            st.rerun()
+    if scan_campus == "All":
+        with ra_btn_cols[1]:
+            if st.button("Pre-fill 2 Immediate Senior Batches", width='stretch', help="Adds the 2 sessions immediately older than the Main Batch and picks Range (<10) or Mod-10 Pattern (>=10) automatically."):
+                cur_idx = s_options.index(session_name) if session_name in s_options else 0
+                existing_sess = {ra.get('sess') for ra in st.session_state.ra_items}
+                for offset in (1, 2):
+                    if cur_idx + offset < len(s_options):
+                        cand_sess = s_options[cur_idx + offset]
+                        if cand_sess not in existing_sess:
+                            b_num_cand = cs.infer_batch_number(cand_sess)
+                            default_mode = "Fixed-Digit Pattern (10-Digit)" if (b_num_cand is not None and b_num_cand >= 10) else "Standard Range / List"
+                            st.session_state.ra_items.append({'range': '', 'sess': cand_sess, 'mode': default_mode})
+                st.rerun()
 
-    if exam_id and main_pattern_ok and (main_range or st.session_state.ra_items):
+    all_ra_ok = all(ra.get('_ok', True) for ra in st.session_state.ra_items)
+    if exam_id and main_pattern_ok and all_ra_ok and (main_range or any(ra.get('range') for ra in st.session_state.ra_items)):
         payload = []
         if main_range: payload.append([main_range, sess_id])
         for ra in st.session_state.ra_items:
-            if ra['range']:
+            if ra.get('range'):
                 ra_sid = [k for k, v in st.session_state.sessions.items() if v == ra['sess']][0]
                 payload.append([ra['range'], ra_sid])
         
         if payload:
             payload_str = base64.b64encode(json.dumps(payload).encode()).decode()
             res_url = f"/results?pro_id={pro_id}&exam_id={exam_id}&exam_name={_quote(exam_name)}&college={_quote(scan_campus)}&payload={payload_str}"
-            if main_iters:
-                st.caption(f"Ready to scan **{main_iters:,}** pattern candidates (plus any senior ranges).")
+            total_pat_iters = main_iters + sum(ra.get('iters', 0) for ra in st.session_state.ra_items if ra.get('range'))
+            if total_pat_iters:
+                st.caption(f"Ready to scan **{total_pat_iters:,}** pattern candidates (plus any standard ranges).")
             st.link_button(f"Run Scraper & View Results ({len(payload)} Batches)", url=res_url, width='stretch')
 
 else: # Saved Profiles Mode
@@ -217,6 +262,20 @@ else: # Saved Profiles Mode
                     st.cache_data.clear()
                     time.sleep(1)
                     st.rerun()
+
+    with st.sidebar.expander("Import Sync Bundle", expanded=False, icon=":material/upload_file:"):
+        st.caption("Import profiles & exam results exported from the online app into your local database.")
+        sync_file = st.file_uploader("Sync Bundle (.json)", type=["json"], key="sync_bundle_uploader")
+        if sync_file is not None and st.button("Import to Local Database", width="stretch", key="btn_import_sync_bundle"):
+            try:
+                bundle_data = json.loads(sync_file.getvalue().decode("utf-8"))
+                import_status = db.import_profiles_bundle(bundle_data)
+                st.cache_data.clear()
+                st.success(f"Imported {len(import_status)} profile(s): {', '.join(f'{k} ({v})' for k, v in import_status.items())}")
+                time.sleep(1)
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Import failed: {exc}")
 
     profiles = db.get_profiles()
     if not profiles:

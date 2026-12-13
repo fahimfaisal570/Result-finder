@@ -593,6 +593,118 @@ def save_profile_and_results(profile_name: str, pro_id: str, sess_id: str,
     return True
 
 
+def save_or_merge_campus_profile(profile_name: str, pro_id: str, sess_id: str,
+                                 results_list: list, exam_id: str, exam_name: str,
+                                 college: str = "FEC") -> str:
+    """Create a new campus profile or safely merge students/results into an existing one (avoids ON DELETE CASCADE)."""
+    if not profile_exists(profile_name):
+        save_profile_and_results(profile_name, pro_id, sess_id, results_list, exam_id, exam_name, college=college)
+        return "created"
+
+    stmts = []
+    for res in results_list:
+        reg_no = int(res.get('Registration No', res.get('Reg', 0)))
+        student_name = str(res.get('Name', res.get('Student Name', 'Unknown')))
+        student_sess = str(res.get('_sess_id', sess_id))
+        if reg_no > 0:
+            upsert_student(profile_name, reg_no, student_name, student_sess, stmts)
+    with get_connection() as conn:
+        if hasattr(conn, 'batch'):
+            conn.batch(stmts)
+        else:
+            for sql, params in stmts:
+                conn.execute(sql, params)
+    save_exam_analytics_only(profile_name, exam_id, exam_name, results_list)
+    return "merged"
+
+
+def export_profiles_bundle(profile_names: list[str]) -> dict:
+    """Serialize selected profiles and all their students/exams/grades/scan_log rows into a JSON-safe dict."""
+    names = [str(n).strip() for n in (profile_names or []) if str(n).strip()]
+    if not names:
+        return {"version": 1, "exported_at": time.time(), "profiles": [], "students": [], "exam_results": [], "subject_grades": [], "scan_log": []}
+    ph = ",".join("?" * len(names))
+    with get_connection() as conn:
+        profiles = conn.execute(
+            f"SELECT name, pro_id, sess_id, timestamp, COALESCE(is_provisional, 0), COALESCE(batch_source, 'portal'), COALESCE(college, 'FEC') FROM profiles WHERE name IN ({ph})",
+            names
+        ).fetchall()
+        students = conn.execute(
+            f"SELECT profile_name, reg_no, name, COALESCE(sess_id, 'AUTO'), COALESCE(is_archived, 0) FROM students WHERE profile_name IN ({ph})",
+            names
+        ).fetchall()
+        exam_results = conn.execute(
+            f"SELECT profile_name, reg_no, exam_id, exam_name, result_status, gpa, cgpa, raw_json, portal_gpa, portal_cgpa, COALESCE(sess_id, 'AUTO') FROM exam_results WHERE profile_name IN ({ph})",
+            names
+        ).fetchall()
+        subject_grades = conn.execute(
+            f"SELECT profile_name, reg_no, exam_id, subject_code, subject_name, grade_point, credit_hours, COALESCE(sess_id, 'AUTO') FROM subject_grades WHERE profile_name IN ({ph})",
+            names
+        ).fetchall()
+        scan_log = conn.execute(
+            f"SELECT profile_name, exam_id, scanned_at, student_count FROM scan_log WHERE profile_name IN ({ph})",
+            names
+        ).fetchall()
+    return {
+        "version": 1,
+        "exported_at": time.time(),
+        "profiles": [list(r) for r in profiles],
+        "students": [list(r) for r in students],
+        "exam_results": [list(r) for r in exam_results],
+        "subject_grades": [list(r) for r in subject_grades],
+        "scan_log": [list(r) for r in scan_log],
+    }
+
+
+def import_profiles_bundle(bundle: dict) -> dict[str, str]:
+    """Idempotently merge an exported profiles bundle into the local SQLite database."""
+    if not isinstance(bundle, dict) or not isinstance(bundle.get("profiles"), list):
+        raise ValueError("Invalid sync bundle format.")
+    status_map = {}
+    with get_connection() as conn:
+        for row in bundle.get("profiles", []):
+            p_name = str(row[0])
+            exists = conn.execute("SELECT 1 FROM profiles WHERE LOWER(name) = LOWER(?)", (p_name.strip(),)).fetchone() is not None
+            if not exists:
+                conn.execute(
+                    "INSERT INTO profiles (name, pro_id, sess_id, timestamp, is_provisional, batch_source, college) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    tuple(row[:7])
+                )
+                status_map[p_name] = "created"
+            else:
+                status_map[p_name] = "merged"
+
+        for row in bundle.get("students", []):
+            conn.execute(
+                """INSERT INTO students (profile_name, reg_no, name, sess_id, is_archived)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(profile_name, reg_no, sess_id) DO UPDATE SET
+                       name=excluded.name, is_archived=excluded.is_archived""",
+                tuple(row[:5])
+            )
+        for row in bundle.get("exam_results", []):
+            conn.execute(
+                """INSERT OR REPLACE INTO exam_results
+                   (profile_name, reg_no, exam_id, exam_name, result_status, gpa, cgpa, raw_json, portal_gpa, portal_cgpa, sess_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                tuple(row[:11])
+            )
+        for row in bundle.get("subject_grades", []):
+            conn.execute(
+                """INSERT OR REPLACE INTO subject_grades
+                   (profile_name, reg_no, exam_id, subject_code, subject_name, grade_point, credit_hours, sess_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                tuple(row[:8])
+            )
+        for row in bundle.get("scan_log", []):
+            conn.execute(
+                "INSERT OR REPLACE INTO scan_log (profile_name, exam_id, scanned_at, student_count) VALUES (?, ?, ?, ?)",
+                tuple(row[:4])
+            )
+        conn.commit()
+    return status_map
+
+
 def save_provisional_profile(profile_name: str, pro_id: str, sess_id: str,
                              reg_list: list, batch_source: str = 'manual',
                              college: str = "FEC"):

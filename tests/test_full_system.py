@@ -254,6 +254,80 @@ class TestFullSystem(unittest.TestCase):
             cs.count_pattern_iterations("??????????", mod10=False)
         self.assertEqual(cs.parse_range("2022-54???"), [])
 
+    def test_all_campus_partition_and_readd_filter(self):
+        """Wave 18/20: partition by college, infer batch names, keep full-load re-adds, drop improvement guests."""
+        self.assertEqual(cs.infer_batch_number("22-23"), 10)
+        self.assertEqual(cs.infer_batch_number("24-25"), 12)
+        self.assertEqual(cs.default_campus_profile_name("FEC", "cse", 10), "cse 10")
+        self.assertEqual(cs.default_campus_profile_name("MEC", "cse", 10), "mec cse 10")
+
+        main_subjs = [{"code": f"CSE-110{i}", "name": f"Sub {i}", "grade": "A", "gp": "3.75"} for i in range(1, 7)]
+        mixed_results = [
+            {"Registration No": 2022054780, "_sess_id": "23", "Name": "FEC Main", "College": "Faridpur Engineering College", "GPA": "3.75", "Subjects": main_subjs},
+            {"Registration No": 2022854944, "_sess_id": "23", "Name": "MEC Main", "College": "Mymensingh Engineering College", "GPA": "3.60", "Subjects": main_subjs},
+            {"Registration No": 681, "_sess_id": "22", "Name": "MEC Readd 09", "College": "Mymensingh Engineering College", "GPA": "3.25", "Subjects": main_subjs[:5]},
+            {"Registration No": 2022455100, "_sess_id": "23", "Name": "NITER Main", "College": "National Institute of Textile Engineering and Research", "GPA": "3.50", "Subjects": main_subjs},
+            {"Registration No": 555, "_sess_id": "22", "Name": "Imp Guest", "College": "Faridpur Engineering College", "GPA": "3.00", "Subjects": main_subjs[:2]},
+        ]
+        main_res, valid_readds, skipped = cs.filter_readd_candidates(mixed_results, main_sess_id="23")
+        self.assertEqual(len(main_res), 3)
+        self.assertEqual(len(valid_readds), 1)
+        self.assertEqual(valid_readds[0]["Registration No"], 681)
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["Registration No"], 555)
+
+        grouped = cs.partition_results_by_campus(main_res + valid_readds)
+        self.assertEqual(set(grouped.keys()), {"FEC", "MEC", "NITER"})
+        self.assertEqual(len(grouped["MEC"]), 2)
+
+    def test_safe_merge_preserves_existing_profile_cascade(self):
+        """Wave 18: save_or_merge_campus_profile must not cascade-delete existing profile exams/students."""
+        db.save_profile_and_results(
+            "cse 10", "14", "23",
+            [{"Registration No": 2022054780, "_sess_id": "23", "Name": "Existing FEC", "GPA": "3.50", "Subjects": []}],
+            "100", "1-1 Exam", college="FEC"
+        )
+        action_fec = db.save_or_merge_campus_profile(
+            "cse 10", "14", "23",
+            [{"Registration No": 2022454768, "_sess_id": "23", "Name": "New FEC", "GPA": "3.80", "Subjects": []}],
+            "200", "1-2 Exam", college="FEC"
+        )
+        action_mec = db.save_or_merge_campus_profile(
+            "mec cse 10", "14", "23",
+            [{"Registration No": 2022854944, "_sess_id": "23", "Name": "New MEC", "GPA": "3.60", "Subjects": []}],
+            "200", "1-2 Exam", college="MEC"
+        )
+        self.assertEqual(action_fec, "merged")
+        self.assertEqual(action_mec, "created")
+        profiles = db.get_profiles()
+        self.assertEqual({r[0] for r in profiles["cse 10"]["regs"]}, {2022054780, 2022454768})
+        self.assertEqual({e["exam_id"] for e in db.get_exams_for_profile("cse 10")}, {"100", "200"})
+        self.assertEqual(profiles["mec cse 10"]["college"], "MEC")
+
+    def test_sync_bundle_roundtrip(self):
+        """Wave 21: export_profiles_bundle and import_profiles_bundle preserve unrelated local profiles."""
+        db.save_profile_and_results(
+            "cse 09", "14", "22",
+            [{"Registration No": 901, "_sess_id": "22", "Name": "Local 09", "GPA": "3.50", "Subjects": []}],
+            "50", "Local Exam", college="FEC"
+        )
+        db.save_profile_and_results(
+            "mec cse 10", "14", "23",
+            [{"Registration No": 2022854944, "_sess_id": "23", "Name": "MEC 10", "GPA": "3.70", "Subjects": [{"code": "CSE-1101", "name": "Intro", "grade": "A", "gp": "3.75"}]}],
+            "200", "1-1 Exam", college="MEC"
+        )
+        bundle = db.export_profiles_bundle(["mec cse 10"])
+        db.delete_profile("mec cse 10")
+        self.assertNotIn("mec cse 10", db.get_profiles())
+
+        res_map = db.import_profiles_bundle(bundle)
+        self.assertEqual(res_map, {"mec cse 10": "created"})
+        profiles = db.get_profiles()
+        self.assertIn("cse 09", profiles)
+        self.assertIn("mec cse 10", profiles)
+        self.assertEqual(profiles["mec cse 10"]["college"], "MEC")
+        self.assertEqual(len(db.get_exams_for_profile("mec cse 10")), 1)
+
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.
         # Temp files are cleaned up by OS eventually or when the process ends.

@@ -38,6 +38,7 @@ if payload_b64:
             if not sess_id: sess_id = s_id # Use first batch as primary
             parsed = cs.parse_range(r_str)
             regs.extend([[r, s_id] for r in parsed])
+        regs = [list(pair) for pair in dict.fromkeys((int(r), str(s)) for r, s in regs)]
     except Exception as e:
         st.error(f"Failed to parse scan payload: {e}")
         st.stop()
@@ -249,56 +250,252 @@ else:
                 except Exception as e:
                     st.error(f"Failed to save analytics: {e}")
         else:
-            st.markdown("### Save / Add Results to Campus Profile")
-            college_keys = list(db.DU_COLLEGES.keys())
-            default_col = target_college.upper() if target_college and target_college.upper() in college_keys else "FEC"
-            all_profiles_map = db.get_profiles()
-            campus_profiles = db.sort_profile_names(
-                k for k, v in all_profiles_map.items()
-                if (v.get("college") or "FEC").upper() == default_col and str(v.get("pro_id", "")) == str(pro_id)
-            )
-
-            save_mode = st.radio(
-                "Action",
-                ["Add to Existing Campus Profile", "Save as New Profile"] if campus_profiles else ["Save as New Profile"],
-                horizontal=True,
-                key="manual_save_mode"
-            )
-
-            if save_mode == "Add to Existing Campus Profile" and campus_profiles:
-                with st.form("merge_profile_form"):
-                    dest_profile = st.selectbox(f"Target {default_col} Profile", options=campus_profiles)
-                    merge_submitted = st.form_submit_button(f"Add {len(results)} Student(s) & Save Exam Results", width='stretch', type="primary")
-                    if merge_submitted:
-                        try:
-                            for res in results:
-                                r_no = int(res.get('Registration No', res.get('Reg', 0)))
-                                r_name = str(res.get('Name', res.get('Student Name', 'Unknown')))
-                                r_sess = str(res.get('_sess_id', sess_id or 'AUTO'))
-                                if r_no > 0:
-                                    db.upsert_student(dest_profile, r_no, r_name, r_sess)
-                            db.save_exam_analytics_only(dest_profile, exam_id, exam_name, results)
-                            st.cache_data.clear()
-                            st.success(f"Added/updated {len(results)} student(s) and exam results in '{dest_profile}' ({default_col})!")
-                        except Exception as e:
-                            st.error(f"Failed to merge results: {e}")
+            is_all_campus = str(target_college or "").strip().lower() == "all"
+            if is_all_campus:
+                all_save_mode = st.radio(
+                    "Save Mode",
+                    ["Create / Update All Campuses & Batch Scan Main Exams", "Save Single Profile (Legacy)"],
+                    horizontal=True,
+                    key="all_campus_save_mode"
+                )
             else:
-                with st.form("save_profile_form"):
-                    col_idx = college_keys.index(default_col) if default_col in college_keys else 0
-                    save_college = st.selectbox("Campus", options=college_keys, index=col_idx, key="save_profile_college")
-                    batch_name = st.text_input("Profile Name", placeholder="e.g., cse 11 or mec cse 11")
-                    submitted = st.form_submit_button("Save Profile Permanently", width='stretch')
-                    
-                    if submitted:
-                        if not batch_name:
-                            st.error("Please provide a name for the profile.")
-                        else:
+                all_save_mode = "Save Single Profile (Legacy)"
+
+            if is_all_campus and all_save_mode == "Create / Update All Campuses & Batch Scan Main Exams":
+                st.markdown("### All-Campus Batch Provisioning & Main Exam Scan")
+                filter_guests = st.checkbox(
+                    "Filter out senior improvement/retake guests (<70% subject load)",
+                    value=True,
+                    key="all_campus_filter_guests",
+                    help="Keeps full-load senior re-adds while excluding regular senior students retaking 1–3 courses in this exam."
+                )
+                main_res, valid_readds, skipped_guests = cs.filter_readd_candidates(results, main_sess_id=sess_id)
+                kept_results = (main_res + valid_readds) if filter_guests else results
+
+                if skipped_guests:
+                    if filter_guests:
+                        st.info(
+                            f"Kept **{len(main_res)}** main batch + **{len(valid_readds)}** full-load re-add student(s); "
+                            f"excluded **{len(skipped_guests)}** senior improvement/retake guest(s)."
+                        )
+                    with st.expander(f"Excluded Senior Improvement/Retake Guests ({len(skipped_guests)})"):
+                        guest_rows = [
+                            {
+                                "Reg No": g.get("Registration No", g.get("Reg", "-")),
+                                "Name": g.get("Name", "Unknown"),
+                                "Campus": cs.college_to_initials(g.get("College", "")),
+                                "Session": sessions.get(str(g.get("_sess_id", "")), str(g.get("_sess_id", ""))),
+                                "Subjects": len(g.get("Subjects", [])),
+                            }
+                            for g in skipped_guests
+                        ]
+                        st.table(guest_rows)
+
+                sess_label = sessions.get(str(sess_id), str(sess_id))
+                inferred_batch = cs.infer_batch_number(sess_label) or 10
+                dept_slug = {"14": "cse", "13": "eee", "12": "civil"}.get(
+                    str(pro_id),
+                    db.get_dept_from_profile(programs.get(str(pro_id), "cse")).lower()
+                )
+                batch_num = int(st.number_input(
+                    "Batch Number",
+                    min_value=1,
+                    max_value=99,
+                    value=int(inferred_batch),
+                    step=1,
+                    key="all_campus_batch_num"
+                ))
+
+                campus_groups = cs.partition_results_by_campus(kept_results)
+                known_order = list(db.DU_COLLEGES.keys())
+                ordered_campuses = [c for c in known_order if c in campus_groups] + sorted(
+                    c for c in campus_groups if c not in known_order
+                )
+
+                selected_campus_plans = []
+                for c_abbr in ordered_campuses:
+                    c_res = campus_groups[c_abbr]
+                    n_main = sum(1 for r in c_res if str(r.get("_sess_id", sess_id)) == str(sess_id))
+                    n_readd = len(c_res) - n_main
+                    default_pname = cs.default_campus_profile_name(c_abbr, dept_slug, batch_num)
+                    c_col1, c_col2, c_col3 = st.columns([1.2, 2.2, 2.0])
+                    with c_col1:
+                        include_c = st.checkbox(
+                            f"{c_abbr} ({len(c_res)})",
+                            value=(c_abbr in db.DU_COLLEGES),
+                            key=f"all_cmp_chk_{c_abbr}"
+                        )
+                    with c_col2:
+                        target_pname = st.text_input(
+                            f"Profile ({c_abbr})",
+                            value=default_pname,
+                            key=f"all_cmp_name_{c_abbr}_{batch_num}",
+                            label_visibility="collapsed"
+                        ).strip().lower()
+                    with c_col3:
+                        exists_flag = db.profile_exists(target_pname) if target_pname else False
+                        badge = "Exists — Safe Merge" if exists_flag else "New Profile"
+                        st.caption(f"**{badge}** • {n_main} main, {n_readd} re-add")
+                    if include_c and target_pname:
+                        selected_campus_plans.append((c_abbr, target_pname, c_res))
+
+                if st.button(
+                    "Create / Update Selected Campuses & Batch Scan Main Exams",
+                    type="primary",
+                    width="stretch",
+                    disabled=not selected_campus_plans,
+                    key="btn_provision_all_campuses"
+                ):
+                    prov_summary = []
+                    owner_map = {}
+                    for c_abbr, target_pname, c_res in selected_campus_plans:
+                        action = db.save_or_merge_campus_profile(
+                            target_pname, pro_id, sess_id, c_res, exam_id, exam_name, college=c_abbr
+                        )
+                        for r in c_res:
+                            r_no = int(r.get("Registration No", r.get("Reg", 0)))
+                            r_sid = str(r.get("_sess_id", sess_id))
+                            if r_no > 0:
+                                owner_map[(r_no, r_sid)] = (c_abbr, target_pname)
+                        prov_summary.append({
+                            "Campus": c_abbr,
+                            "Profile": target_pname,
+                            "Action": action.capitalize(),
+                            "Students": len(c_res),
+                            "Main Exams Saved": 1,
+                        })
+
+                    # Detect all published main exams for this cohort
+                    exams_raw = cs.fetch_exams(pro_id)
+                    sample_regs = [
+                        int(r.get("Registration No", r.get("Reg", 0)))
+                        for r in kept_results
+                        if str(r.get("_sess_id", sess_id)) == str(sess_id)
+                    ][:5]
+                    if not sample_regs:
+                        sample_regs = [int(r.get("Registration No", r.get("Reg", 0))) for r in kept_results][:5]
+                    mains_dict, _ = cs.classify_exams(exams_raw, sess_label, probe_regs=sample_regs, pro_id=pro_id)
+                    remaining_mains = [(eid, ename) for eid, ename in mains_dict.items() if str(eid) != str(exam_id)]
+
+                    if remaining_mains and owner_map:
+                        scan_tasks_base = sorted(owner_map.keys())
+                        overall_bar = st.progress(0, text=f"Scanning {len(remaining_mains)} remaining main exam(s)...")
+                        exam_bar = st.progress(0, text="Preparing batch scan...")
+                        exam_status = st.empty()
+
+                        def _prov_progress(cur, tot, msg=None):
+                            pct = min(cur / tot, 1.0) if tot else 0.0
+                            exam_bar.progress(pct, text=msg or f"Processed {cur}/{tot}")
+                            if msg:
+                                exam_status.caption(msg)
+
+                        for idx, (eid, ename) in enumerate(remaining_mains):
+                            overall_bar.progress(
+                                idx / len(remaining_mains),
+                                text=f"Main Exam {idx + 1}/{len(remaining_mains)}: {cs.format_exam_name(ename)}"
+                            )
+                            ex_res = cs.run_batch_scan_engine(
+                                tasks=[(reg, sid, eid) for reg, sid in scan_tasks_base],
+                                pro_id=pro_id,
+                                exam_id=eid,
+                                all_sessions=sessions,
+                                progress_callback=_prov_progress,
+                                target_college="all",
+                                num_threads=30,
+                            )
+                            if ex_res:
+                                per_profile_bucket = {}
+                                for r in ex_res:
+                                    r_no = int(r.get("Registration No", r.get("Reg", 0)))
+                                    r_sid = str(r.get("_sess_id", sess_id))
+                                    owner = owner_map.get((r_no, r_sid))
+                                    if not owner:
+                                        continue
+                                    exp_abbr, tgt_prof = owner
+                                    if cs.college_to_initials(r.get("College", "")) != exp_abbr:
+                                        continue
+                                    per_profile_bucket.setdefault(tgt_prof, []).append(r)
+
+                                for tgt_prof, bucket_res in per_profile_bucket.items():
+                                    db.save_exam_analytics_only(tgt_prof, eid, ename, bucket_res)
+                                    for row in prov_summary:
+                                        if row["Profile"] == tgt_prof:
+                                            row["Main Exams Saved"] += 1
+
+                        overall_bar.progress(1.0, text="All Main Exams Batch Scanned!")
+                        exam_bar.empty()
+                        exam_status.empty()
+
+                    st.cache_data.clear()
+                    st.session_state[f"prov_profiles_{_scan_cache_key}"] = [p["Profile"] for p in prov_summary]
+                    st.session_state[f"prov_summary_{_scan_cache_key}"] = prov_summary
+                    st.success(f"Provisioned {len(prov_summary)} campus profile(s) and saved all main exams!")
+
+                _saved_summary = st.session_state.get(f"prov_summary_{_scan_cache_key}")
+                _saved_profiles = st.session_state.get(f"prov_profiles_{_scan_cache_key}")
+                if _saved_summary:
+                    st.table(_saved_summary)
+                if _saved_profiles:
+                    bundle_bytes = json.dumps(db.export_profiles_bundle(_saved_profiles), indent=2).encode("utf-8")
+                    st.download_button(
+                        label="Download Sync Bundle (.json) for Local App",
+                        data=bundle_bytes,
+                        file_name=f"edunexus_sync_batch_{batch_num:02d}.json",
+                        mime="application/json",
+                        width="stretch",
+                        key=f"dl_sync_bundle_{_scan_cache_key}"
+                    )
+            else:
+                st.markdown("### Save / Add Results to Campus Profile")
+                college_keys = list(db.DU_COLLEGES.keys())
+                default_col = target_college.upper() if target_college and target_college.upper() in college_keys else "FEC"
+                all_profiles_map = db.get_profiles()
+                campus_profiles = db.sort_profile_names(
+                    k for k, v in all_profiles_map.items()
+                    if (v.get("college") or "FEC").upper() == default_col and str(v.get("pro_id", "")) == str(pro_id)
+                )
+
+                save_mode = st.radio(
+                    "Action",
+                    ["Add to Existing Campus Profile", "Save as New Profile"] if campus_profiles else ["Save as New Profile"],
+                    horizontal=True,
+                    key="manual_save_mode"
+                )
+
+                if save_mode == "Add to Existing Campus Profile" and campus_profiles:
+                    with st.form("merge_profile_form"):
+                        dest_profile = st.selectbox(f"Target {default_col} Profile", options=campus_profiles)
+                        merge_submitted = st.form_submit_button(f"Add {len(results)} Student(s) & Save Exam Results", width='stretch', type="primary")
+                        if merge_submitted:
                             try:
-                                db.save_profile_and_results(batch_name, pro_id, sess_id, results, exam_id, exam_name, college=save_college)
+                                for res in results:
+                                    r_no = int(res.get('Registration No', res.get('Reg', 0)))
+                                    r_name = str(res.get('Name', res.get('Student Name', 'Unknown')))
+                                    r_sess = str(res.get('_sess_id', sess_id or 'AUTO'))
+                                    if r_no > 0:
+                                        db.upsert_student(dest_profile, r_no, r_name, r_sess)
+                                db.save_exam_analytics_only(dest_profile, exam_id, exam_name, results)
                                 st.cache_data.clear()
-                                st.success(f"Profile '{batch_name}' ({save_college}) saved! You can now access it from the Sidebar.")
+                                st.success(f"Added/updated {len(results)} student(s) and exam results in '{dest_profile}' ({default_col})!")
                             except Exception as e:
-                                st.error(f"Failed to save profile: {e}")
+                                st.error(f"Failed to merge results: {e}")
+                else:
+                    with st.form("save_profile_form"):
+                        col_idx = college_keys.index(default_col) if default_col in college_keys else 0
+                        save_college = st.selectbox("Campus", options=college_keys, index=col_idx, key="save_profile_college")
+                        batch_name = st.text_input("Profile Name", placeholder="e.g., cse 11 or mec cse 11")
+                        submitted = st.form_submit_button("Save Profile Permanently", width='stretch')
+                        
+                        if submitted:
+                            if not batch_name:
+                                st.error("Please provide a name for the profile.")
+                            else:
+                                try:
+                                    db.save_profile_and_results(batch_name, pro_id, sess_id, results, exam_id, exam_name, college=save_college)
+                                    st.cache_data.clear()
+                                    st.success(f"Profile '{batch_name}' ({save_college}) saved! You can now access it from the Sidebar.")
+                                except Exception as e:
+                                    st.error(f"Failed to save profile: {e}")
 
     # --- Download Buttons (Side by Side) ---
     col_dl1, col_dl2 = st.columns(2)
