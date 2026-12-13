@@ -341,9 +341,9 @@ class TestFullSystem(unittest.TestCase):
             # 102: definitive NOT_FOUND (must NOT be retried or added to LAST_SCAN_FAILED_TASKS)
             if reg_no == 102:
                 return "NOT_FOUND", False
-            # 103: always fails transiently (stays in LAST_SCAN_FAILED_TASKS)
+            # 103: always fails with NETWORK_ERROR (stays in LAST_SCAN_FAILED_TASKS)
             if reg_no == 103:
-                return "PARSING_ERROR (No Table Found)", False
+                return "NETWORK_ERROR", False
             return {
                 "Registration No": reg_no,
                 "Name": f"Student {reg_no}",
