@@ -1,11 +1,13 @@
 import streamlit as st
-import sys, os, json, time, base64
+import sys, os, json, time, base64, importlib
 import ui_components as ui
 
 # Add parent dir to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cli_scraper as cs
 import database as db
+if not hasattr(cs, "filter_readd_candidates"):
+    cs = importlib.reload(cs)
 
 st.set_page_config(page_title="Exam Results", layout="wide")
 ui.inject_essential_ui()
