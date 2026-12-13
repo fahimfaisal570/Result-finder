@@ -335,8 +335,8 @@ class TestFullSystem(unittest.TestCase):
         calls = {}
         def fake_fetch(reg_no, pro_id, sess_id, exam_id, target_college="all"):
             calls[reg_no] = calls.get(reg_no, 0) + 1
-            # 101: fails twice in main pass (triggers recovery), succeeds on 3rd try in recovery pass
-            if reg_no == 101 and calls[reg_no] <= 2:
+            # 101: fails once in main pass (triggers recovery), succeeds on 2nd try in recovery pass
+            if reg_no == 101 and calls[reg_no] <= 1:
                 return "NETWORK_ERROR", False
             # 102: definitive NOT_FOUND (must NOT be retried or added to LAST_SCAN_FAILED_TASKS)
             if reg_no == 102:

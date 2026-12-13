@@ -344,6 +344,7 @@ batch_manager = BatchManager()
 _cooldown_lock = threading.Lock()
 _cooldown_until = 0.0
 LAST_SCAN_FAILED_TASKS = []
+_ENGINE_VER = 2
 
 def _bump_cooldown(seconds=0.5):
     global _cooldown_until
@@ -1369,23 +1370,17 @@ def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock
                     # Report granular status so user knows it's NOT stuck
                     progress_callback(completed_tasks[0], total_tasks, "Exam {0}: Checking Session {1}...".format(str(exam_id)[:10], tsid))
                 except: pass
-            retries = 0
-            while True:
-                res, is_any = fetch_student_result(reg_no, pro_id, tsid, exam_id, target_college)
-                if res in ("NETWORK_ERROR", "BLOCKED"):
-                    retries += 1
-                    if retries >= 2:
-                        transient_error = True
-                        res = None; break
-                    time.sleep(random.uniform(0.2, 0.4))
-                    continue
-                
-                # Robust Discovery Logic: Match CLI baseline (GPA or Subjects)
-                if res and isinstance(res, dict) and (res.get('GPA', res.get('SGPA', '-')) != '-' or res.get('Subjects')):
-                    student_found_in_any_session = True
-                    transient_error = False
-                    break
-                res = None; break
+            res, is_any = fetch_student_result(reg_no, pro_id, tsid, exam_id, target_college)
+            if res in ("NETWORK_ERROR", "BLOCKED"):
+                transient_error = True
+                res = None
+            # Robust Discovery Logic: Match CLI baseline (GPA or Subjects)
+            elif res and isinstance(res, dict) and (res.get('GPA', res.get('SGPA', '-')) != '-' or res.get('Subjects')):
+                student_found_in_any_session = True
+                transient_error = False
+                break
+            else:
+                res = None
             if student_found_in_any_session: break
         
         with results_lock:

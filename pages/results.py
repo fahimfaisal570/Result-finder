@@ -6,7 +6,7 @@ import ui_components as ui
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cli_scraper as cs
 import database as db
-if not hasattr(cs, "filter_readd_candidates") or not hasattr(cs, "LAST_SCAN_FAILED_TASKS"):
+if getattr(cs, "_ENGINE_VER", 0) < 2:
     cs = importlib.reload(cs)
 
 st.set_page_config(page_title="Exam Results", layout="wide")
