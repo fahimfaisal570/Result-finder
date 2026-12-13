@@ -6,7 +6,7 @@ import ui_components as ui
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cli_scraper as cs
 import database as db
-if not hasattr(cs, "filter_readd_candidates"):
+if not hasattr(cs, "filter_readd_candidates") or not hasattr(cs, "LAST_SCAN_FAILED_TASKS"):
     cs = importlib.reload(cs)
 
 st.set_page_config(page_title="Exam Results", layout="wide")
@@ -197,10 +197,13 @@ else:
     st.divider()
 
     _scan_cache_key = f"single_scan_{pro_id}_{exam_id}_{target_college}_{payload_b64}_{profile_name}_{params.get('range', '')}"
+    _fail_cache_key = f"single_fail_{_scan_cache_key}"
     if _scan_cache_key in st.session_state:
         results = st.session_state[_scan_cache_key]
+        failed_after_recovery = st.session_state.get(_fail_cache_key, [])
         if st.button("Re-run Live Scan", key=f"rescan_btn_{_scan_cache_key}"):
             del st.session_state[_scan_cache_key]
+            st.session_state.pop(_fail_cache_key, None)
             st.rerun()
     else:
         progress_bar = st.progress(0, text="Firing up CLI engine for background scan…")
@@ -215,10 +218,38 @@ else:
             target_college=target_college,
             num_threads=30
         )
+        failed_after_recovery = list(getattr(cs, "LAST_SCAN_FAILED_TASKS", []))
 
         progress_bar.empty()
         status_msg.empty()
         st.session_state[_scan_cache_key] = results
+        st.session_state[_fail_cache_key] = failed_after_recovery
+
+    if failed_after_recovery:
+        _sample_failed = ", ".join(str(x[0] if isinstance(x, (list, tuple)) else x) for x in failed_after_recovery[:15])
+        _more_failed = f" (+{len(failed_after_recovery) - 15} more)" if len(failed_after_recovery) > 15 else ""
+        st.warning(f"{len(failed_after_recovery)} registration(s) still failed due to portal timeouts after automatic recovery: {_sample_failed}{_more_failed}")
+        if st.button(f"Retry {len(failed_after_recovery)} Failed Only", key=f"retry_failed_btn_{_scan_cache_key}"):
+            _rec_bar = st.progress(0, text="Retrying failed registrations...")
+            _rec_res = cs.run_batch_scan_engine(
+                tasks=failed_after_recovery,
+                pro_id=pro_id,
+                exam_id=exam_id,
+                all_sessions=sessions,
+                progress_callback=update_progress,
+                target_college=target_college,
+                num_threads=4
+            )
+            _rec_bar.empty()
+            _seen = {(str(r.get("Registration No", r.get("Reg", ""))), str(r.get("_sess_id", ""))) for r in results}
+            for _r in (_rec_res or []):
+                _rk = (str(_r.get("Registration No", _r.get("Reg", ""))), str(_r.get("_sess_id", "")))
+                if _rk not in _seen:
+                    results.append(_r)
+                    _seen.add(_rk)
+            st.session_state[_scan_cache_key] = results
+            st.session_state[_fail_cache_key] = list(getattr(cs, "LAST_SCAN_FAILED_TASKS", []))
+            st.rerun()
 
     # Detect if this is a retake/improvement/special exam
     _ename_lower = exam_name.lower()

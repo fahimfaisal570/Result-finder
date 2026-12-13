@@ -341,6 +341,15 @@ class BatchManager:
 
 batch_manager = BatchManager()
 
+_cooldown_lock = threading.Lock()
+_cooldown_until = 0.0
+LAST_SCAN_FAILED_TASKS = []
+
+def _bump_cooldown(seconds=1.5):
+    global _cooldown_until
+    with _cooldown_lock:
+        _cooldown_until = max(_cooldown_until, time.time() + seconds)
+
 def make_request(url, data=None, headers=None, retries=4, timeout=15):
     """Makes HTTP requests with full session awareness using thread-local requests.Session."""
     req_headers = HEADERS.copy()
@@ -351,6 +360,9 @@ def make_request(url, data=None, headers=None, retries=4, timeout=15):
         
     sess = get_session()
     for attempt in range(retries):
+        wait_s = _cooldown_until - time.time()
+        if wait_s > 0:
+            time.sleep(min(wait_s, 3.0))
         try:
             if data:
                 response = sess.post(url, data=data, headers=req_headers, timeout=timeout)
@@ -361,8 +373,10 @@ def make_request(url, data=None, headers=None, retries=4, timeout=15):
                 if not session.cookies and sess.cookies:
                     session.cookies.update(sess.cookies.get_dict())
                 return response.content.decode('utf-8', 'ignore')
+            if response.status_code in (429, 500, 502, 503, 504):
+                _bump_cooldown(1.5)
         except Exception:
-            pass
+            _bump_cooldown(1.0)
             
         if attempt < retries - 1:
             sleep_time = (2 ** attempt) + random.uniform(0.1, 0.5)
@@ -535,37 +549,50 @@ def run_batch_scan_engine(tasks, pro_id, exam_id="0", all_sessions=None, progres
     
     results_lock = threading.Lock()
     print_lock = threading.Lock()
-    completed_tasks = [0]
     all_results = []
-    
-    task_queue = queue.Queue()
-    for t in tasks: task_queue.put(t)
     
     progress_queue = queue.Queue()
     def wrapped_callback(current, total, status_text=None):
         progress_queue.put((current, total, status_text))
 
-    # Launch worker threads
-    worker_count = min(num_threads, len(tasks))
-    t_args = (task_queue, pro_id, exam_id, all_results, results_lock, print_lock, len(tasks), completed_tasks, target_college, all_sessions, wrapped_callback)
-    threads = []
-    for _ in range(worker_count):
-        time.sleep(0.005)  # Stagger handshakes minimally for immediate startup
-        t = threading.Thread(target=worker_thread, args=t_args)
-        t.daemon = True; t.start(); threads.append(t)
-        
-    # Main thread processes the queue while workers run
-    while any(t.is_alive() for t in threads) or not progress_queue.empty():
-        try:
-            p_data = progress_queue.get(timeout=0.1)
-            if progress_callback:
-                try: progress_callback(*p_data)
-                except: pass
-            progress_queue.task_done()
-        except queue.Empty:
-            continue
+    def _run_pass(pass_tasks, pass_workers, stagger=0.005):
+        if not pass_tasks:
+            return []
+        pass_queue = queue.Queue()
+        for pt in pass_tasks:
+            pass_queue.put(pt)
+        pass_done = [0]
+        pass_failed = []
+        p_args = (pass_queue, pro_id, exam_id, all_results, results_lock, print_lock, len(pass_tasks), pass_done, target_college, all_sessions, wrapped_callback, pass_failed)
+        p_threads = []
+        for _ in range(min(pass_workers, len(pass_tasks))):
+            time.sleep(stagger)
+            pt_thread = threading.Thread(target=worker_thread, args=p_args)
+            pt_thread.daemon = True; pt_thread.start(); p_threads.append(pt_thread)
+        while any(t.is_alive() for t in p_threads) or not progress_queue.empty():
+            try:
+                p_data = progress_queue.get(timeout=0.1)
+                if progress_callback:
+                    try: progress_callback(*p_data)
+                    except: pass
+                progress_queue.task_done()
+            except queue.Empty:
+                continue
+        for t in p_threads: t.join()
+        return pass_failed
 
-    for t in threads: t.join()
+    LAST_SCAN_FAILED_TASKS.clear()
+    remaining_failed = _run_pass(tasks, num_threads, stagger=0.005)
+    for rec_round in range(1, 3):
+        if not remaining_failed:
+            break
+        # ponytail: fixed 2s/4s cooldown + 4 workers before giving up on transient drops
+        time.sleep(2.0 * rec_round)
+        if progress_callback:
+            try: progress_callback(0, len(remaining_failed), f"Recovery pass {rec_round}: retrying {len(remaining_failed)} dropped candidate(s)...")
+            except: pass
+        remaining_failed = _run_pass(remaining_failed, 4, stagger=0.15)
+    LAST_SCAN_FAILED_TASKS.extend(remaining_failed)
     return all_results
 
 def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all"):
@@ -1316,7 +1343,7 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
         db.set_meta_cache(cache_key, {"mains": dict(mains), "retakes": dict(retakes)})
 
     return mains, retakes
-def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock, print_lock, total_tasks, completed_tasks, target_college, all_sessions=None, progress_callback=None):
+def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock, print_lock, total_tasks, completed_tasks, target_college, all_sessions=None, progress_callback=None, failed_tasks=None):
     while True:
         try: item = task_queue.get_nowait()
         except queue.Empty: break
@@ -1336,6 +1363,7 @@ def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock
             sessions_to_try = list(all_sessions.keys())
             
         student_found_in_any_session = False
+        transient_error = False
         
         for tsid in sessions_to_try:
             if progress_callback:
@@ -1346,16 +1374,18 @@ def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock
             retries = 0
             while True:
                 res, is_any = fetch_student_result(reg_no, pro_id, tsid, exam_id, target_college)
-                if res == "NETWORK_ERROR":
+                if res in ("NETWORK_ERROR", "BLOCKED", "PARSING_ERROR (No Table Found)"):
                     retries += 1
                     if retries >= 2:
+                        transient_error = True
                         res = None; break
-                    time.sleep(random.uniform(0.2, 0.4))
+                    time.sleep(random.uniform(0.3, 0.7))
                     continue
                 
                 # Robust Discovery Logic: Match CLI baseline (GPA or Subjects)
                 if res and isinstance(res, dict) and (res.get('GPA', res.get('SGPA', '-')) != '-' or res.get('Subjects')):
                     student_found_in_any_session = True
+                    transient_error = False
                     break
                 res = None; break
             if student_found_in_any_session: break
@@ -1367,6 +1397,8 @@ def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock
                 res['_exam_id'] = str(exam_id)
                 res['_sess_id'] = str(tsid) # Store the session where student was found
                 all_results.append(res)
+            elif transient_error and failed_tasks is not None:
+                failed_tasks.append(item)
             if progress_callback:
                 try: progress_callback(current, total_tasks, "Finished Exam {0}".format(str(exam_id)[:10]))
                 except: pass

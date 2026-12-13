@@ -328,6 +328,40 @@ class TestFullSystem(unittest.TestCase):
         self.assertEqual(profiles["mec cse 10"]["college"], "MEC")
         self.assertEqual(len(db.get_exams_for_profile("mec cse 10")), 1)
 
+    def test_recovery_pass_recovers_transient_drops(self):
+        import cli_scraper as cs
+        from unittest.mock import patch
+
+        calls = {}
+        def fake_fetch(reg_no, pro_id, sess_id, exam_id, target_college="all"):
+            calls[reg_no] = calls.get(reg_no, 0) + 1
+            # 101: fails twice in main pass (triggers recovery), succeeds on 3rd try in recovery pass
+            if reg_no == 101 and calls[reg_no] <= 2:
+                return "NETWORK_ERROR", False
+            # 102: definitive NOT_FOUND (must NOT be retried or added to LAST_SCAN_FAILED_TASKS)
+            if reg_no == 102:
+                return "NOT_FOUND", False
+            # 103: always fails transiently (stays in LAST_SCAN_FAILED_TASKS)
+            if reg_no == 103:
+                return "PARSING_ERROR (No Table Found)", False
+            return {
+                "Registration No": reg_no,
+                "Name": f"Student {reg_no}",
+                "GPA": "3.50",
+                "CGPA": "3.50",
+                "Overall Result": "Promoted",
+                "Subjects": [{"code": "CSE-1101", "name": "Intro", "grade": "A", "gp": "3.75"}],
+            }, True
+
+        cs.session.cookies.set("PHPSESSID", "dummy")
+        with patch.object(cs, "fetch_student_result", side_effect=fake_fetch), patch.object(cs.time, "sleep", return_value=None):
+            res = cs.run_batch_scan_engine([(101, "23"), (102, "23"), (103, "23")], pro_id="14", exam_id="999", all_sessions={"23": "22-23"}, num_threads=2)
+
+        regs_found = sorted(r["Registration No"] for r in res)
+        self.assertEqual(regs_found, [101])
+        self.assertEqual(calls[102], 1)  # NOT_FOUND never retried
+        self.assertEqual([t[0] for t in cs.LAST_SCAN_FAILED_TASKS], [103])
+
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.
         # Temp files are cleaned up by OS eventually or when the process ends.
