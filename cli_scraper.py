@@ -630,7 +630,19 @@ def fetch_student_result(reg_no, pro_id, sess_id, exam_id, target_college="all")
     info['_sess_id'] = sess_id
     return info, is_student_found
 
-def generate_html_report(results, report_title, pro_id=None, sess_id=None):
+def _infer_college_title(results, college_title=None):
+    """Return explicit college_title or infer a clean <h1> header from result College fields."""
+    if college_title:
+        return college_title
+    colleges = {str(r.get('College', '')).strip() for r in (results or []) if str(r.get('College', '')).strip()}
+    if len(colleges) == 1:
+        return next(iter(colleges))
+    if len(colleges) > 1:
+        return "DU Constituent Engineering Colleges"
+    return "Faridpur Engineering College"
+
+
+def generate_html_report(results, report_title, pro_id=None, sess_id=None, college_title=None):
     """Builds a responsive HTML report optimized for Mobile."""
     
     # Sort results by Registration No
@@ -772,7 +784,7 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
         return sec_html
 
     # Block 1: Results Summary (Categorized)
-    html.append("<div class='report-block'><div class='title-section'><h1>Faridpur Engineering College</h1>")
+    html.append(f"<div class='report-block'><div class='title-section'><h1>{_infer_college_title(results, college_title)}</h1>")
     html.append(f"<h2>{report_title}</h2>")
     html.append(f"<span class='summary-text'>Official Batch Report &nbsp;|&nbsp; Generated: {timestamp_str}</span></div>")
     
@@ -819,6 +831,195 @@ def generate_html_report(results, report_title, pro_id=None, sess_id=None):
 
     
     html.append("</div></div>")
+    return "".join(html)
+
+
+DEFAULT_HIERARCHY_TIERS = (5, 10, 25, 50, 100)
+
+
+def compute_campus_hierarchy(results, focus_college="FEC", tiers=DEFAULT_HIERARCHY_TIERS):
+    """Compute combined merit ranking, per-campus KPIs, and Top/Bottom tier hierarchy."""
+    import statistics as _stats
+
+    raw_focus = str(focus_college or "FEC").strip()
+    if raw_focus.upper() in ("FEC", "MEC", "NITER", "SEC", "SIMT", "STEC"):
+        focus = raw_focus.upper()
+    else:
+        focus = college_to_initials(raw_focus)
+        if focus == "?":
+            focus = "FEC"
+
+    def _row_campus(r):
+        raw_c = str(r.get("College") or r.get("_college") or "").strip()
+        if not raw_c:
+            return "FEC"
+        up = raw_c.upper()
+        if up in ("FEC", "MEC", "NITER", "SEC", "SIMT", "STEC", "DUET", "RUET", "KUET", "CUET"):
+            return up
+        abbr = college_to_initials(raw_c)
+        return abbr if abbr != "?" else "UNKNOWN"
+
+    dedup = {}
+    for r in (results or []):
+        abbr = _row_campus(r)
+        reg = str(r.get("Registration No", r.get("Reg", ""))).strip()
+        sid = str(r.get("_sess_id", "AUTO")).strip()
+        key = (abbr, reg, sid)
+        if key not in dedup:
+            dedup[key] = (abbr, r)
+
+    ranked_raw, unranked = [], []
+    for abbr, r in dedup.values():
+        try:
+            gpa_val = float(r.get("GPA"))
+        except (ValueError, TypeError):
+            gpa_val = None
+        try:
+            cgpa_val = float(r.get("CGPA"))
+        except (ValueError, TypeError):
+            cgpa_val = 0.0
+        status_str = str(r.get("Overall Result") or "-").strip()
+        status_low = status_str.lower()
+        has_fail = (
+            "fail" in status_low
+            or "not promoted" in status_low
+            or "withheld" in status_low
+            or any(str(s.get("grade", "")).strip().upper() == "F" for s in (r.get("Subjects") or []))
+        )
+        if gpa_val is not None and (gpa_val > 0.0 or has_fail):
+            reg_str = str(r.get("Registration No", r.get("Reg", ""))).strip()
+            reg_sort = (0, int(reg_str)) if reg_str.isdigit() else (1, reg_str)
+            ranked_raw.append({
+                "reg_no": reg_str,
+                "name": str(r.get("Name") or r.get("Student Name") or "Unknown").strip(),
+                "campus": abbr,
+                "status": status_str,
+                "gpa": round(gpa_val, 2),
+                "cgpa": round(cgpa_val, 2),
+                "_reg_sort": reg_sort,
+            })
+        else:
+            unranked.append({"reg_no": str(r.get("Registration No", r.get("Reg", ""))).strip(), "name": str(r.get("Name") or "Unknown").strip(), "campus": abbr, "status": status_str})
+
+    ranked_raw.sort(key=lambda x: (-x["gpa"], -x["cgpa"], x["_reg_sort"]))
+    for idx, item in enumerate(ranked_raw, 1):
+        item["rank"] = idx
+        item.pop("_reg_sort", None)
+
+    n_total = len(ranked_raw)
+    known_order = ["FEC", "MEC", "NITER", "SEC", "SIMT"]
+    present = {x["campus"] for x in ranked_raw}
+    campuses = ([focus] if focus in present else []) + [c for c in known_order if c in present and c != focus] + sorted(c for c in present if c != focus and c not in known_order)
+    campus_totals = {c: sum(1 for x in ranked_raw if x["campus"] == c) for c in campuses}
+    valid_tiers = [t for t in tiers if t <= n_total]
+    if n_total > 0 and not valid_tiers:
+        valid_tiers = [n_total]
+
+    def _build_tiers(seq):
+        rows = []
+        for k in valid_tiers:
+            sl = seq[:k]
+            cutoff = sl[-1]["gpa"] if sl else 0.0
+            counts = {c: sum(1 for x in sl if x["campus"] == c) for c in campuses}
+            f_cnt = counts.get(focus, 0)
+            f_tot = campus_totals.get(focus, 0)
+            rows.append({
+                "k": k, "cutoff": cutoff, "counts": counts,
+                "focus_count": f_cnt,
+                "focus_bracket_pct": round(f_cnt / k * 100, 1) if k else 0.0,
+                "focus_batch_pct": round(f_cnt / f_tot * 100, 1) if f_tot else 0.0,
+            })
+        return rows
+
+    top_tiers = _build_tiers(ranked_raw)
+    bottom_tiers = _build_tiers(list(reversed(ranked_raw)))
+    top_lookup = {t["k"]: t["counts"] for t in top_tiers}
+    bot_lookup = {t["k"]: t["counts"] for t in bottom_tiers}
+
+    campus_stats = []
+    for c in campuses:
+        clist = [x for x in ranked_raw if x["campus"] == c]
+        gpas = [x["gpa"] for x in clist]
+        pass_cnt = sum(1 for x in clist if "not promoted" not in x["status"].lower() and "fail" not in x["status"].lower() and "withheld" not in x["status"].lower() and ("promoted" in x["status"].lower() or "passed" in x["status"].lower() or x["gpa"] >= 2.0))
+        hon_cnt = sum(1 for g in gpas if g >= 3.50)
+        campus_stats.append({
+            "campus": c, "appeared": len(clist),
+            "mean_sgpa": round(_stats.mean(gpas), 2) if gpas else 0.0,
+            "median_sgpa": round(_stats.median(gpas), 2) if gpas else 0.0,
+            "highest_sgpa": round(max(gpas), 2) if gpas else 0.0,
+            "pass_rate": round(pass_cnt / len(clist) * 100, 1) if clist else 0.0,
+            "honours_count": hon_cnt, "honours_pct": round(hon_cnt / len(clist) * 100, 1) if clist else 0.0,
+            "top_10": top_lookup.get(min(10, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
+            "top_25": top_lookup.get(min(25, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
+            "top_50": top_lookup.get(min(50, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
+            "top_100": top_lookup.get(min(100, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
+            "bottom_100": bot_lookup.get(min(100, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
+        })
+    standing_sorted = sorted(campus_stats, key=lambda s: (-s["mean_sgpa"], -s["pass_rate"], -s["median_sgpa"], s["campus"]))
+    for pos, st_row in enumerate(standing_sorted, 1):
+        st_row["standing_rank"] = pos
+    return {"focus": focus, "total_ranked": n_total, "campuses": campuses, "campus_totals": campus_totals, "ranked": ranked_raw, "unranked": unranked, "campus_stats": standing_sorted, "top_tiers": top_tiers, "bottom_tiers": bottom_tiers, "has_overlap": bool(valid_tiers and n_total < 2 * max(valid_tiers))}
+
+
+def generate_all_campus_comparison_report(results, report_title, focus_college="FEC", tiers=DEFAULT_HIERARCHY_TIERS):
+    """Build combined all-campus SGPA merit table followed by campus hierarchy matrices."""
+    import html as _html, datetime
+    data = compute_campus_hierarchy(results, focus_college=focus_college, tiers=tiers)
+    focus, campuses, ranked, n_total = data["focus"], data["campuses"], data["ranked"], data["total_ranked"]
+    ts = (datetime.datetime.utcnow() + datetime.timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S")
+    css = """<style>
+    #cli-campus-cmp-root { background: transparent !important; color: #000 !important; font-family: 'Times New Roman', Times, serif !important; line-height: 1.5 !important; margin: 0; padding: 10px 0; }
+    #cli-campus-cmp-root .container { max-width: 960px; margin: 0 auto; }
+    #cli-campus-cmp-root .report-block { background: #fff; padding: 28px 32px; margin-bottom: 24px; border: 1px solid #000; }
+    #cli-campus-cmp-root .title-section { text-align: center; margin-bottom: 18px; border-bottom: 2px solid #000; padding-bottom: 12px; }
+    #cli-campus-cmp-root h1 { font-size: 23px; font-weight: 800; margin: 0 0 4px 0; text-transform: uppercase; }
+    #cli-campus-cmp-root h2 { font-size: 17px; font-weight: 700; margin: 16px 0 8px 0; border-left: 5px solid #000; padding-left: 10px; }
+    #cli-campus-cmp-root .summary-text { font-size: 12.5px; font-weight: 600; color: #333; }
+    #cli-campus-cmp-root .summary-row { font-size: 13px; font-weight: 700; margin: 6px 0 12px 0; }
+    #cli-campus-cmp-root table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 14px; border: 1px solid #000; }
+    #cli-campus-cmp-root th { background: #f4f4f4; font-weight: 700; text-align: center; text-transform: uppercase; font-size: 12px; padding: 7px 8px; border: 1px solid #000; }
+    #cli-campus-cmp-root td { padding: 6px 8px; border: 1px solid #000; }
+    #cli-campus-cmp-root td.center { text-align: center; }
+    #cli-campus-cmp-root .data-bold { font-weight: 700; }
+    #cli-campus-cmp-root .fec-row td { background: #e8f5e9 !important; font-weight: 600; }
+    </style>"""
+    campuses_str = ", ".join(f"{c} ({data['campus_totals'][c]})" for c in campuses) or "None"
+    html = [
+        "<div id='cli-campus-cmp-root'>", css, "<div class='container'><div class='report-block'><div class='title-section'>",
+        "<h1>DU Constituent &amp; Affiliated Engineering Colleges</h1>",
+        "<h2>All-Campus Merit Ranking &amp; Hierarchy Comparison</h2>",
+        f"<span class='summary-text'>{_html.escape(str(report_title))}</span><br>",
+        f"<span class='summary-text'>Focus Campus: {_html.escape(focus)} | Campuses: {_html.escape(campuses_str)} | Ranked: {n_total} | Generated: {ts}</span></div>",
+    ]
+    if not ranked:
+        html.append("<div>No rankable GPA records found across participating campuses.</div></div></div></div>")
+        return "".join(html)
+    html.append(f"<h2>Combined All-Campus SGPA Merit List ({n_total})</h2><table><thead><tr><th>Rank</th><th>Reg No</th><th>Name</th><th>Inst</th><th>Result</th><th>SGPA</th><th>CGPA</th></tr></thead><tbody>")
+    for row in ranked:
+        rc = " class='fec-row'" if row["campus"] == focus else ""
+        html.append(f"<tr{rc}><td class='center'>{row['rank']}</td><td class='center data-bold'>{_html.escape(row['reg_no'])}</td><td>{_html.escape(row['name'])}</td><td class='center'>{_html.escape(row['campus'])}</td><td class='center'>{_html.escape(row['status'])}</td><td class='center data-bold'>{row['gpa']:.2f}</td><td class='center data-bold'>{row['cgpa']:.2f}</td></tr>")
+    html.append("</tbody></table></div><div class='report-block'><h2>Campus Performance &amp; Hierarchy Analysis</h2>")
+    fstat = next((s for s in data["campus_stats"] if s["campus"] == focus), None)
+    if fstat and data["top_tiers"]:
+        parts = [f"Top {t['k']}: {t['focus_count']}/{t['k']}" for t in data["top_tiers"]]
+        bot_last = data["bottom_tiers"][-1] if data["bottom_tiers"] else None
+        bot_txt = f" | Bottom {bot_last['k']}: {bot_last['focus_count']}/{bot_last['k']}" if bot_last else ""
+        html.append(f"<div class='summary-row'>Focus Summary ({_html.escape(focus)}): Standing #{fstat['standing_rank']}/{len(campuses)} by Mean SGPA ({fstat['mean_sgpa']:.2f}, Pass {fstat['pass_rate']:.1f}%) | {' | '.join(parts)}{bot_txt}</div>")
+    html.append("<h2>Campus Performance Snapshot</h2><table><thead><tr><th>Campus</th><th>Appr</th><th>Mean</th><th>Med</th><th>High</th><th>Pass%</th><th>&gt;=3.5</th><th>Top 10</th><th>Top 25</th><th>Top 50</th><th>Top 100</th><th>Bot 100</th></tr></thead><tbody>")
+    for s in data["campus_stats"]:
+        rc = " class='fec-row'" if s["campus"] == focus else ""
+        html.append(f"<tr{rc}><td class='center data-bold'>{_html.escape(s['campus'])} (#{s['standing_rank']})</td><td class='center'>{s['appeared']}</td><td class='center data-bold'>{s['mean_sgpa']:.2f}</td><td class='center'>{s['median_sgpa']:.2f}</td><td class='center'>{s['highest_sgpa']:.2f}</td><td class='center'>{s['pass_rate']:.1f}%</td><td class='center'>{s['honours_count']} ({s['honours_pct']:.0f}%)</td><td class='center'>{s['top_10']}</td><td class='center'>{s['top_25']}</td><td class='center'>{s['top_50']}</td><td class='center'>{s['top_100']}</td><td class='center'>{s['bottom_100']}</td></tr>")
+    html.append("</tbody></table>")
+    for title, pref, trows in [("Top Merit Hierarchy (Top 5 to Top 100)", "Top", data["top_tiers"]), ("Bottom Merit Hierarchy (Bottom 5 to Bottom 100)", "Bottom", data["bottom_tiers"])]:
+        if not trows:
+            continue
+        cths = "".join(f"<th>{_html.escape(c)}</th>" for c in campuses)
+        html.append(f"<h2>{title}</h2><table><thead><tr><th>Tier</th><th>Cutoff</th>{cths}<th>{_html.escape(focus)} Batch %</th></tr></thead><tbody>")
+        for tr in trows:
+            ctds = "".join(f"<td class='center{' data-bold' if c == focus else ''}'>{tr['counts'].get(c, 0)} ({round(tr['counts'].get(c, 0) / data['campus_totals'][c] * 100) if data['campus_totals'].get(c) else 0}%)</td>" for c in campuses)
+            html.append(f"<tr><td class='center data-bold'>{pref} {tr['k']}</td><td class='center'>{tr['cutoff']:.2f}</td>{ctds}<td class='center data-bold'>{tr['focus_batch_pct']:.1f}%</td></tr>")
+        html.append("</tbody></table>")
+    html.append("</div></div></div>")
     return "".join(html)
 
 def filter_dict_by_search(d, search_str):
@@ -1861,7 +2062,7 @@ def parse_exam_semester_sort_key(record):
     return (abs_sem, is_extra, eid, ename_lower)
 
 
-def generate_retake_report(results, exam_name, return_html=False):
+def generate_retake_report(results, exam_name, return_html=False, college_title=None):
     """
     Renders a retake/improvement/special exam in per-student transcript style
     (same CSS as generate_transcript_report). Each student gets their own section.
@@ -1986,7 +2187,7 @@ def generate_retake_report(results, exam_name, return_html=False):
 
     html = "<div id='cli-retake-root'><style>" + css + "</style><div class='container'><div class='report-block'>"
     html += "<div class='title-section'>"
-    html += "<h1>Faridpur Engineering College</h1>"
+    html += f"<h1>{_infer_college_title(results, college_title)}</h1>"
     html += "<span class='summary-text'>{}</span><br>".format(exam_name)
     count_str = "No participants from this profile" if not results else "{} participant(s)".format(len(results))
     html += "<span class='summary-text'>{} &nbsp;|&nbsp; Generated: {}</span>".format(count_str, timestamp_str)
@@ -2082,7 +2283,7 @@ def generate_pdf_from_html(html_str):
                 raise RuntimeError("PDF engine unavailable. Please install wkhtmltopdf, weasyprint, or xhtml2pdf.")
 
 
-def generate_transcript_report(records, title, name, return_html=False):
+def generate_transcript_report(records, title, name, return_html=False, college_title=None):
     if records:
         records.sort(key=parse_exam_semester_sort_key)
         
@@ -2218,7 +2419,7 @@ def generate_transcript_report(records, title, name, return_html=False):
 
     html = css_wrapped + "<div class='report-block'>"
     html += "<div class='title-section'>"
-    html += "<h1>Faridpur Engineering College</h1>"
+    html += f"<h1>{_infer_college_title(records, college_title)}</h1>"
     html += "<span class='summary-text'>Student Academic Transcript &nbsp;|&nbsp; Name: <b>{}</b> &nbsp;|&nbsp; Reg No: <b>{}</b></span><br>".format(str(name), str(reg_val))
     html += "<span class='summary-text'>Generated: {}</span>".format(timestamp_str)
     html += "</div>"

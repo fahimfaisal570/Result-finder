@@ -35,6 +35,14 @@ regs = []
 pro_id = ""
 sess_id = "" # Master session for report tagging
 
+_COLLEGE_FULL = {
+    "FEC": "Faridpur Engineering College",
+    "MEC": "Mymensingh Engineering College",
+    "NITER": "National Institute of Textile Engineering and Research",
+    "SEC": "Shyamoli Engineering College",
+    "SIMT": "Saic Institute of Management and Technology",
+}
+report_college_title = None
 # 1. Source: Multi-Batch Payload (High Priority)
 if payload_b64:
     try:
@@ -61,6 +69,8 @@ elif profile_name:
             p_data = profiles[profile_name]
             pro_id = p_data.get("pro_id")
             sess_id = p_data.get("sess_id") # Pinpoint Fix: Capture session from profile
+            _p_col = (p_data.get("college") or "FEC").upper()
+            report_college_title = _COLLEGE_FULL.get(_p_col, _p_col)
             regs_raw = p_data.get("regs", [])
             for r in regs_raw:
                 if isinstance(r, list): regs.append((int(r[0]), str(r[1])))
@@ -131,7 +141,7 @@ if not results:
     st.stop()
 
 # --- Generate CLI-Native HTML ---
-html_out = cs.generate_html_report(results, exam_name, pro_id=pro_id, sess_id=sess_id)
+html_out = cs.generate_html_report(results, exam_name, pro_id=pro_id, sess_id=sess_id, college_title=report_college_title)
 
 # --- Render inline (Iframe with dynamic height to prevent cut-off) ---
 calc_height = 800 + (len(results) * 60)

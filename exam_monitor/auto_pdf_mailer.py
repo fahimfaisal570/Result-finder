@@ -105,7 +105,7 @@ def identify_batch_for_exam(pro_id, exam_name, exam_id=None):
     return matches[0] if matches else (None, None)
 
 
-def send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name):
+def send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name, extra_attachments=None):
     smtp_user = os.getenv("EMAIL_USER")
     smtp_pass = os.getenv("EMAIL_PASS")
     admin_receiver = os.getenv("RECEIVER_EMAIL")
@@ -143,6 +143,12 @@ def send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name):
     pdf_attachment = MIMEApplication(pdf_bytes, _subtype="pdf")
     pdf_attachment.add_header('Content-Disposition', 'attachment', filename=f"{profile_name.replace(' ', '_')}_Results.pdf")
     msg.attach(pdf_attachment)
+
+    for att_name, att_bytes in (extra_attachments or []):
+        if att_bytes:
+            extra_part = MIMEApplication(att_bytes, _subtype="pdf")
+            extra_part.add_header('Content-Disposition', 'attachment', filename=att_name)
+            msg.attach(extra_part)
 
     try:
         server = smtplib.SMTP_SSL('smtp.gmail.com', 465)
@@ -452,7 +458,7 @@ def backfill_grades(exam_key):
     return True
 
 
-def _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name, p_data):
+def _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name, p_data, defer_email=False):
     is_fec = _is_fec_profile(profile_name, p_data)
     target_college = "all" if is_fec else (p_data.get("college") or "all")
     print(f"Target Profile Locked: {profile_name} (college={p_data.get('college', 'FEC')}, email_head={is_fec})")
@@ -557,6 +563,7 @@ def _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name,
         results.extend(readd_results)
         print(f"  [Readd] {len(readd_results)} readd student(s) merged into report.")
 
+    pdf_bytes = None
     if is_fec:
         print("Generating Printable Thesis HTML format...")
         # Inject profile_name into title so it appears nicely in the central PDF rendering engine
@@ -581,10 +588,11 @@ def _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name,
             pdf_bytes = pdfkit.from_string(html_report, False, options=options)
         except Exception as e:
             print(f"PDF Generation failed: {e}")
-            return False
+            return False if not defer_email else {"ok": False}
             
-        print("Dispatching PDF via Secure Email...")
-        send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name)
+        if not defer_email:
+            print("Dispatching PDF via Secure Email...")
+            send_pdf_email(dept_name, pro_id, exam_name, pdf_bytes, profile_name)
     else:
         print(f"Skipping PDF email for non-FEC campus '{profile_name}' (syncing to v2 DB only).")
     
@@ -625,6 +633,15 @@ def _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name,
         print(f"Failed to queue sync task: {e}")
     # -----------------------------------------------
 
+    if defer_email:
+        return {
+            "ok": True,
+            "is_fec": is_fec,
+            "profile_name": profile_name,
+            "college": (p_data.get("college") or ("FEC" if is_fec else "UNKNOWN")).upper(),
+            "results": results,
+            "pdf_bytes": pdf_bytes,
+        }
     return True
 
 
@@ -635,11 +652,51 @@ def process_and_mail(pro_id, dept_name, exam_id, exam_name):
         print(f"No matching automated batch profile found for {exam_name}.")
         return False
 
-    any_ok = False
+    outcomes = []
     for profile_name, p_data in matches:
-        if _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name, p_data):
-            any_ok = True
-    return any_ok
+        res = _process_single_profile(pro_id, dept_name, exam_id, exam_name, profile_name, p_data, defer_email=True)
+        if isinstance(res, dict) and res.get("ok"):
+            outcomes.append(res)
+
+    if not outcomes:
+        return False
+
+    combined_pool = []
+    for item in outcomes:
+        col = item["college"]
+        for r in item.get("results", []):
+            row_copy = dict(r)
+            if not row_copy.get("College"):
+                row_copy["_college"] = col
+            combined_pool.append(row_copy)
+
+    distinct_campuses = {
+        (cs.college_to_initials(r.get("College", "")) if r.get("College") else r.get("_college", ""))
+        for r in combined_pool
+    } - {"", "?"}
+
+    comp_pdf = None
+    if len(distinct_campuses) >= 2 and any(o["is_fec"] for o in outcomes):
+        try:
+            import pdfkit
+            comp_title = f"Department: {dept_name} | Exam: {exam_name}"
+            comp_html = cs.generate_all_campus_comparison_report(combined_pool, comp_title, focus_college="FEC")
+            comp_pdf = pdfkit.from_string(comp_html, False, options={
+                'page-size': 'A4', 'margin-top': '8mm', 'margin-right': '8mm',
+                'margin-bottom': '8mm', 'margin-left': '8mm', 'encoding': "UTF-8", 'quiet': ''
+            })
+        except Exception as exc:
+            print(f"All-Campus Comparison PDF generation failed: {exc}")
+
+    for item in outcomes:
+        if item["is_fec"] and item.get("pdf_bytes"):
+            extra = []
+            if comp_pdf:
+                extra.append((f"AllCampus_{item['profile_name'].replace(' ', '_')}_Comparison_Hierarchy.pdf", comp_pdf))
+            print(f"Dispatching PDF(s) for '{item['profile_name']}' via Secure Email...")
+            send_pdf_email(dept_name, pro_id, exam_name, item["pdf_bytes"], item["profile_name"], extra_attachments=extra)
+
+    return True
 
 if __name__ == "__main__":
     # Backfill runner: called by exam_monitor.yml when grades_ready=true.
