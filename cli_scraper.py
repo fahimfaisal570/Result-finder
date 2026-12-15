@@ -1622,14 +1622,11 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
     db_valid_slots = {}
     probe_targets = []  # [(slot_idx, cand_idx, cand_id)]
     if probe_regs and pro_id:
-        # ponytail: single bulk DB lookup across all peer campuses sharing (pro_id, sess_id)
-        known_eids = db.get_known_exam_ids_for_program_session(pro_id, probe_sess_id)
         for slot_idx in sorted_slots:
             candidates = mains_slots[slot_idx]
             resolved_db = None
             for cand_idx, cand in enumerate(candidates):
-                eid_str = str(cand['id'])
-                if eid_str in known_eids or (profile_name and db.has_exam_results_for_profile(profile_name, eid_str)):
+                if profile_name and db.has_exam_results_for_profile(profile_name, cand['id']):
                     resolved_db = cand_idx
                     break
             if resolved_db is not None:
@@ -1641,7 +1638,7 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
     probe_valid = {}
     if probe_targets:
         import concurrent.futures
-        sample_regs = list(probe_regs)[:2]
+        sample_regs = list(probe_regs)[:3]
 
         def _probe_candidate(slot_idx, cand_idx, eid):
             for pr in sample_regs:
@@ -1693,50 +1690,6 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
         db.set_meta_cache(cache_key, {"mains": dict(mains), "retakes": dict(retakes)})
 
     return mains, retakes
-
-
-def prewarm_all_batch_classifications(profiles: dict, sessions: dict):
-    """Fetch exam lists and pre-classify all unique (pro_id, sess_id) cohorts in parallel."""
-    import concurrent.futures
-    if not profiles:
-        return
-    if sessions:
-        SESSIONS_CACHE.update(sessions)
-
-    cohort_probes = {}  # (pro_id, sess_id) -> (profile_name, sess_name, probe_regs)
-    for p_name, p_data in profiles.items():
-        pid = str(p_data.get("pro_id") or "").strip()
-        sid = str(p_data.get("sess_id") or "").strip()
-        if not pid or not sid:
-            continue
-        p_regs = p_data.get("regs", [])
-        sample = [r[0] if isinstance(r, (list, tuple)) else r for r in p_regs if not isinstance(r, (list, tuple)) or str(r[1]) == sid][:2]
-        if (pid, sid) not in cohort_probes or (len(sample) > len(cohort_probes[(pid, sid)][2])):
-            sname = SESSIONS_CACHE.get(sid, sid)
-            cohort_probes[(pid, sid)] = (p_name, sname, sample)
-
-    unique_pids = sorted({pid for pid, _ in cohort_probes})
-    if not unique_pids:
-        return
-
-    exams_by_pid = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(unique_pids))) as ex_pool:
-        fut_map = {ex_pool.submit(fetch_exams, pid): pid for pid in unique_pids}
-        for f in concurrent.futures.as_completed(fut_map):
-            pid = fut_map[f]
-            try:
-                exams_by_pid[pid] = f.result() or {}
-            except Exception:
-                exams_by_pid[pid] = {}
-
-    def _warm_one(item):
-        (pid, _sid), (p_name, sname, sample) = item
-        ex_dict = exams_by_pid.get(pid)
-        if ex_dict:
-            classify_exams(ex_dict, sname, probe_regs=sample, pro_id=pid, profile_name=p_name)
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as cls_pool:
-        list(cls_pool.map(_warm_one, cohort_probes.items()))
 def worker_thread(task_queue, pro_id, exam_id_default, all_results, results_lock, print_lock, total_tasks, completed_tasks, target_college, all_sessions=None, progress_callback=None, failed_tasks=None):
     while True:
         try: item = task_queue.get_nowait()
