@@ -3190,6 +3190,24 @@ def has_exam_results_for_profile(profile_name: str, exam_id: str) -> bool:
         except (sqlite3.Error, Exception):
             return False
 
+
+def get_known_exam_ids_for_program_session(pro_id: str, sess_id: str) -> set[str]:
+    """Return all exam_ids already saved in DB for any profile matching (pro_id, sess_id)."""
+    if not pro_id or not sess_id or str(sess_id) == "AUTO":
+        return set()
+    with get_connection() as conn:
+        try:
+            rows = conn.execute(
+                """SELECT DISTINCT er.exam_id
+                   FROM exam_results er
+                   JOIN profiles p ON er.profile_name = p.name
+                   WHERE p.pro_id = ? AND er.sess_id = ?""",
+                (str(pro_id), str(sess_id)),
+            ).fetchall()
+            return {str(r[0]) for r in rows if r[0]}
+        except (sqlite3.Error, Exception):
+            return set()
+
 def get_meta_cache(key: str, ttl_seconds: int = 86400) -> dict | None:
     """Returns cached JSON value if within TTL, else None."""
     with get_connection() as conn:

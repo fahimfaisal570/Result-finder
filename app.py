@@ -71,6 +71,22 @@ if 'programs' not in st.session_state:
         with st.spinner("Connecting..."):
             st.session_state.programs, st.session_state.sessions = cs.fetch_programs_and_sessions()
 
+@st.cache_resource
+def _start_startup_exam_prewarm(_sessions_snapshot: dict):
+    """Pre-warm exam catalogs and batch main-exam classifications once per server launch."""
+    import threading
+    _profiles_snap = db.get_profiles()
+    if _profiles_snap:
+        t = threading.Thread(
+            target=cs.prewarm_all_batch_classifications,
+            args=(_profiles_snap, dict(_sessions_snapshot or {})),
+            daemon=True,
+        )
+        t.start()
+    return True
+
+_start_startup_exam_prewarm(dict(st.session_state.get("sessions") or {}))
+
 # --- Sidebar ---
 with st.sidebar:
     st.markdown(
