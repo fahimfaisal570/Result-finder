@@ -763,6 +763,12 @@ def _report_css(root_id, extra_css="", h2_size="17px", h2_margin="22px 0 8px 0",
         letter-spacing: 1.5px !important;
         font-family: 'Times New Roman', serif !important;
     }}
+    #{root_id} .title-section h2 {{
+        text-align: center !important;
+        border-left: none !important;
+        padding-left: 0 !important;
+        margin: 2px 0 6px 0 !important;
+    }}
     #{root_id} h2 {{
         color: #000000 !important;
         font-size: {h2_size} !important;
@@ -1861,11 +1867,14 @@ def generate_pdf_from_html(html_str):
             self._table = None
             self._row = None
             self._row_hl = False
+            self._in_title = False
 
         def handle_starttag(self, tag, attrs):
             cls = dict(attrs).get("class", "")
             if tag == "style":
                 self._skip = True
+            elif tag == "div" and "title-section" in cls:
+                self._in_title = True
             elif tag == "table":
                 self._table = []
             elif tag == "tr" and self._table is not None:
@@ -1898,9 +1907,11 @@ def generate_pdf_from_html(html_str):
             elif tag == self._tag:
                 txt = "\n".join(_pdf_safe(part) for part in "".join(self._buf).split("\n") if _pdf_safe(part))
                 if txt:
-                    kind = "h1" if tag == "h1" else "h2" if tag == "h2" else self._cls
+                    kind = "h1" if tag == "h1" else ("h2-center" if (tag == "h2" and self._in_title) else ("h2" if tag == "h2" else self._cls))
                     self.blocks.append((kind, txt))
                 self._tag, self._cls, self._buf = None, "", []
+            elif tag == "div" and self._in_title:
+                self._in_title = False
 
     parser = _Parser()
     parser.feed(html_str or "")
@@ -1939,6 +1950,10 @@ def generate_pdf_from_html(html_str):
             pdf.multi_cell(pdf.epw, 4.5, content, align="C", new_x="LMARGIN", new_y="NEXT")
             pdf.set_text_color(0, 0, 0)
             pdf.ln(1.5)
+        elif kind == "h2-center":
+            pdf.set_font("Times", "B", 11.5)
+            pdf.multi_cell(pdf.epw, 5.5, content, align="C", new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1)
         elif kind == "h2":
             pdf.ln(2.5)
             pdf.set_font("Times", "B", 11)
