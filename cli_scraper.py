@@ -973,6 +973,7 @@ def generate_all_campus_comparison_report(results, report_title, focus_college="
     #cli-campus-cmp-root .report-block { background: #fff; padding: 28px 32px; margin-bottom: 24px; border: 1px solid #000; }
     #cli-campus-cmp-root .title-section { text-align: center; margin-bottom: 18px; border-bottom: 2px solid #000; padding-bottom: 12px; }
     #cli-campus-cmp-root h1 { font-size: 23px; font-weight: 800; margin: 0 0 4px 0; text-transform: uppercase; }
+    #cli-campus-cmp-root .title-section h2 { text-align: center; border-left: none; padding-left: 0; margin: 2px 0 6px 0; }
     #cli-campus-cmp-root h2 { font-size: 17px; font-weight: 700; margin: 16px 0 8px 0; border-left: 5px solid #000; padding-left: 10px; }
     #cli-campus-cmp-root .summary-text { font-size: 12.5px; font-weight: 600; color: #333; }
     #cli-campus-cmp-root .summary-row { font-size: 13px; font-weight: 700; margin: 6px 0 12px 0; }
