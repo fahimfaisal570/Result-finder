@@ -1141,6 +1141,7 @@ def compute_campus_hierarchy(results, focus_college="FEC", tiers=DEFAULT_HIERARC
             "honours_pct": round(hon_cnt / len(clist) * 100, 1) if clist else 0.0,
             "below_3_count": b3_cnt,
             "mean_cgpa": round(_stats.mean(cgpas), 2) if cgpas else 0.0,
+            "top_5": top_lookup.get(min(5, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
             "top_10": top_lookup.get(min(10, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
             "top_25": top_lookup.get(min(25, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
             "top_50": top_lookup.get(min(50, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
@@ -1255,7 +1256,7 @@ def generate_all_campus_comparison_report(results, report_title, focus_college="
     html.append(
         "<table><thead><tr>"
         "<th>Campus</th><th>Appr</th><th>Mean</th><th>Med</th><th>High</th>"
-        "<th>Pass%</th><th>&gt;=3.5</th><th>Top 10</th><th>Top 25</th><th>Top 50</th><th>Top 100</th><th>Bot 100</th>"
+        "<th>Pass%</th><th>&gt;=3.5</th><th>Top 5</th><th>Top 10</th><th>Top 25</th><th>Top 50</th><th>Top 100</th><th>Bottom 100</th>"
         "</tr></thead><tbody>"
     )
     for st_row in data["campus_stats"]:
@@ -1268,6 +1269,7 @@ def generate_all_campus_comparison_report(results, report_title, focus_college="
             f"<td class='center'>{st_row['highest_sgpa']:.2f}</td>"
             f"<td class='center'>{st_row['pass_rate']:.1f}%</td>"
             f"<td class='center'>{st_row['honours_count']} ({st_row['honours_pct']:.0f}%)</td>"
+            f"<td class='center'>{st_row['top_5']}</td>"
             f"<td class='center'>{st_row['top_10']}</td>"
             f"<td class='center'>{st_row['top_25']}</td>"
             f"<td class='center'>{st_row['top_50']}</td>"
@@ -1932,10 +1934,10 @@ def generate_pdf_from_html(html_str):
         "cgpa": (15, "CENTER"), "status": (20, "CENTER"), "result": (22, "CENTER"),
         "reg no": (24, "CENTER"), "course code": (26, "LEFT"),
         "name": (58, "LEFT"), "course title": (58, "LEFT"),
-        "campus": (22, "CENTER"), "appr": (13, "CENTER"), "mean": (14, "CENTER"),
-        "med": (14, "CENTER"), "high": (14, "CENTER"), "pass%": (15, "CENTER"),
-        ">=3.5": (18, "CENTER"), "top 10": (14, "CENTER"), "top 25": (14, "CENTER"),
-        "top 50": (14, "CENTER"), "top 100": (15, "CENTER"), "bot 100": (15, "CENTER"),
+        "campus": (21, "CENTER"), "appr": (12, "CENTER"), "mean": (13, "CENTER"),
+        "med": (12, "CENTER"), "high": (12, "CENTER"), "pass%": (14, "CENTER"),
+        ">=3.5": (16, "CENTER"), "top 5": (12, "CENTER"), "top 10": (13, "CENTER"), "top 25": (13, "CENTER"),
+        "top 50": (13, "CENTER"), "top 100": (15, "CENTER"), "bottom 100": (18, "CENTER"),
         "tier": (22, "CENTER"), "cutoff": (16, "CENTER"),
     }
 
@@ -1974,11 +1976,12 @@ def generate_pdf_from_html(html_str):
             total_w = sum(w for w, _ in specs) or 1
             col_widths = tuple(pdf.epw * (w / total_w) for w, _ in specs)
             text_align = tuple(a for _, a in specs)
-            pdf.set_font("Times", "", 8.0 if len(headers) >= 8 else 8.5)
+            pdf.set_font("Times", "", 7.5 if len(headers) >= 11 else (8.0 if len(headers) >= 8 else 8.5))
+            tbl_head_face = FontFace(emphasis="BOLD", fill_color=(244, 244, 244), size_pt=7.5 if len(headers) >= 11 else 9)
             with pdf.table(
                 col_widths=col_widths,
                 text_align=text_align,
-                headings_style=head_face,
+                headings_style=tbl_head_face,
                 cell_fill_color=(250, 250, 250),
                 cell_fill_mode="ROWS",
                 line_height=5.0,
