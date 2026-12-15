@@ -1515,10 +1515,11 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
     import hashlib
     dict_sig = hashlib.md5(json.dumps(sorted(list(exams_dict.keys()))).encode()).hexdigest()
     if probe_regs and pro_id:
-        cache_key = f"classify_probe_{profile_name or ''}_{pro_id}_{batch_session}_{dict_sig}"
+        # ponytail: key by (pro_id, batch_session, dict_sig) so sibling campuses reuse 1 probe; dict_sig invalidates on new exams
+        cache_key = f"classify_probe_{pro_id}_{batch_session}_{dict_sig}"
     else:
         cache_key = f"classify_fast_{batch_session}_{dict_sig}"
-    cached = db.get_meta_cache(cache_key, ttl_seconds=3600)
+    cached = db.get_meta_cache(cache_key, ttl_seconds=86400)
     if cached and "mains" in cached and "retakes" in cached:
         return collections.OrderedDict(cached["mains"]), collections.OrderedDict(cached["retakes"])
     
@@ -1600,7 +1601,7 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
 
     # Final De-duplication & Probe Verification (Pick best passing candidate per slot)
     mains_final_list = []
-    
+
     probe_sess_id = "AUTO"
     if probe_regs and pro_id:
         for ks, vs in SESSIONS_CACHE.items():
@@ -1608,48 +1609,68 @@ def classify_exams(exams_dict, batch_session=None, probe_regs=None, pro_id=None,
                 probe_sess_id = ks
                 break
 
-    for slot_idx in sorted(mains_slots.keys()):
-        candidates = mains_slots[slot_idx]
-        # Sort by score desc, then by Exam ID desc (most recent)
-        candidates.sort(key=lambda x: (x['score'], int(x['id'])), reverse=True)
-        
-        best = None
-        for cand in candidates:
-            if probe_regs and pro_id:
-                is_valid = False
-                
-                # 1. Local DB Fast-Path: if saved results exist for this profile & exam, no network probe needed!
+    sorted_slots = sorted(mains_slots.keys())
+    for slot_idx in sorted_slots:
+        mains_slots[slot_idx].sort(key=lambda x: (x['score'], int(x['id'])), reverse=True)
+
+    db_valid_slots = {}
+    probe_targets = []  # [(slot_idx, cand_idx, cand_id)]
+    if probe_regs and pro_id:
+        for slot_idx in sorted_slots:
+            candidates = mains_slots[slot_idx]
+            resolved_db = None
+            for cand_idx, cand in enumerate(candidates):
                 if profile_name and db.has_exam_results_for_profile(profile_name, cand['id']):
-                    is_valid = True
-                else:
-                    # 2. Parallel Network Probe (Fast multi-threaded verification)
-                    import concurrent.futures
-                    def _probe_single(pr):
-                        try:
-                            res, is_found = fetch_student_result(pr, pro_id, probe_sess_id, cand['id'])
-                            return (is_found and res is not None and res not in ("NOT_FOUND", "NETWORK_ERROR", "BLOCKED"))
-                        except Exception:
-                            return False
+                    resolved_db = cand_idx
+                    break
+            if resolved_db is not None:
+                db_valid_slots[slot_idx] = resolved_db
+            else:
+                for cand_idx, cand in enumerate(candidates):
+                    probe_targets.append((slot_idx, cand_idx, cand['id']))
 
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(probe_regs), 5)) as executor:
-                        futures = [executor.submit(_probe_single, pr) for pr in probe_regs]
-                        for f in concurrent.futures.as_completed(futures):
-                            if f.result():
-                                is_valid = True
-                                break
+    probe_valid = {}
+    if probe_targets:
+        import concurrent.futures
+        sample_regs = list(probe_regs)[:3]
 
-                if is_valid:
+        def _probe_candidate(slot_idx, cand_idx, eid):
+            for pr in sample_regs:
+                try:
+                    res, is_found = fetch_student_result(pr, pro_id, probe_sess_id, eid)
+                    if is_found and res is not None and res not in ("NOT_FOUND", "NETWORK_ERROR", "BLOCKED"):
+                        return (slot_idx, cand_idx, True)
+                except Exception:
+                    pass
+            return (slot_idx, cand_idx, False)
+
+        # ponytail: single parallel burst across all unresolved slots instead of sequential slot-by-slot waits
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(12, len(probe_targets)))
+        try:
+            futures = [executor.submit(_probe_candidate, s, c, eid) for s, c, eid in probe_targets]
+            for f in concurrent.futures.as_completed(futures):
+                s_idx, c_idx, ok = f.result()
+                probe_valid[(s_idx, c_idx)] = ok
+        finally:
+            executor.shutdown(wait=False)
+
+    for slot_idx in sorted_slots:
+        candidates = mains_slots[slot_idx]
+        best = None
+        if not (probe_regs and pro_id):
+            best = candidates[0] if candidates else None
+        elif slot_idx in db_valid_slots:
+            best = candidates[db_valid_slots[slot_idx]]
+        else:
+            for cand_idx, cand in enumerate(candidates):
+                if probe_valid.get((slot_idx, cand_idx)):
                     best = cand
                     break
                 else:
                     retakes[cand['id']] = cand['name']
-            else:
-                best = cand
-                break
-        
+
         if best:
             mains_final_list.append((best['id'], best['name'], best['y'], best['sem'], best['ey']))
-            # Add other candidates for this slot to retakes
             for cand in candidates:
                 if cand['id'] != best['id'] and cand['id'] not in retakes:
                     retakes[cand['id']] = cand['name']

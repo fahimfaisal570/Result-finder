@@ -381,7 +381,7 @@ else: # Saved Profiles Mode
                 cs.fetch_programs_and_sessions()
             active_sess_name = cs.SESSIONS_CACHE.get(str(active_sess_id), str(active_sess_id))
             probe_regs = [r[0] for r in p_regs if str(r[1]) == str(active_sess_id)][:5]
-            _classify_key = f"classify_{p_selected}_{profile_data.get('pro_id')}_{active_sess_id}"
+            _classify_key = f"classify_{profile_data.get('pro_id')}_{active_sess_id}"
             if _classify_key not in st.session_state:
                 st.session_state[_classify_key] = cs.classify_exams(
                     exams_raw,

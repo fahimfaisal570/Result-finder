@@ -460,6 +460,36 @@ class TestFullSystem(unittest.TestCase):
         self.assertIn("cse_09_Results.pdf", att_names)
         self.assertIn("AllCampus_cse_09_Comparison_Hierarchy.pdf", att_names)
 
+    def test_classify_exams_parallel_probe_and_shared_cache(self):
+        """Ponytail/CodeRabbit: classify_exams shares (pro_id, session) cache across campuses and skips DB-resolved slots."""
+        from unittest.mock import patch
+
+        exams = {
+            "552": "B.Sc. in CSE 1st year 1st Semester Examination of 2022",
+            "777": "B.Sc. in CSE 1st year 2nd Semester Examination of 2022",
+        }
+        db.save_profile_and_results(
+            "cse 09", "14", "22",
+            [{"Registration No": 901, "_sess_id": "22", "Name": "FEC A", "GPA": "3.80", "CGPA": "3.80", "Overall Result": "Promoted", "Subjects": []}],
+            "552", exams["552"], college="FEC"
+        )
+        probed_eids = []
+
+        def fake_fetch(reg, pro_id, sess_id, eid, target_college="all"):
+            probed_eids.append(str(eid))
+            return ({"Registration No": reg, "GPA": "3.75"}, True) if str(eid) == "777" else ("NOT_FOUND", False)
+
+        with patch.object(cs, "fetch_student_result", side_effect=fake_fetch):
+            mains1, _ = cs.classify_exams(exams, "2021-2022", probe_regs=[901], pro_id="14", profile_name="cse 09")
+            calls_after_first = len(probed_eids)
+            # Sibling campus with same (pro_id, batch_session) hits shared cache with zero network calls
+            mains2, _ = cs.classify_exams(exams, "2021-2022", probe_regs=[1301], pro_id="14", profile_name="mec cse 09")
+
+        self.assertEqual(set(mains1.keys()), {"552", "777"})
+        self.assertEqual(mains1, mains2)
+        self.assertNotIn("552", probed_eids)  # 552 resolved from DB without network probe
+        self.assertEqual(len(probed_eids), calls_after_first)
+
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.
         # Temp files are cleaned up by OS eventually or when the process ends.
