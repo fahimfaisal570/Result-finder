@@ -949,6 +949,7 @@ def compute_campus_hierarchy(results, focus_college="FEC", tiers=DEFAULT_HIERARC
             "highest_sgpa": round(max(gpas), 2) if gpas else 0.0,
             "pass_rate": round(pass_cnt / len(clist) * 100, 1) if clist else 0.0,
             "honours_count": hon_cnt, "honours_pct": round(hon_cnt / len(clist) * 100, 1) if clist else 0.0,
+            "top_5": top_lookup.get(min(5, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
             "top_10": top_lookup.get(min(10, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
             "top_25": top_lookup.get(min(25, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
             "top_50": top_lookup.get(min(50, valid_tiers[-1]) if valid_tiers else 0, {}).get(c, 0),
@@ -1006,10 +1007,10 @@ def generate_all_campus_comparison_report(results, report_title, focus_college="
         bot_last = data["bottom_tiers"][-1] if data["bottom_tiers"] else None
         bot_txt = f" | Bottom {bot_last['k']}: {bot_last['focus_count']}/{bot_last['k']}" if bot_last else ""
         html.append(f"<div class='summary-row'>Focus Summary ({_html.escape(focus)}): Standing #{fstat['standing_rank']}/{len(campuses)} by Mean SGPA ({fstat['mean_sgpa']:.2f}, Pass {fstat['pass_rate']:.1f}%) | {' | '.join(parts)}{bot_txt}</div>")
-    html.append("<h2>Campus Performance Snapshot</h2><table><thead><tr><th>Campus</th><th>Appr</th><th>Mean</th><th>Med</th><th>High</th><th>Pass%</th><th>&gt;=3.5</th><th>Top 10</th><th>Top 25</th><th>Top 50</th><th>Top 100</th><th>Bot 100</th></tr></thead><tbody>")
+    html.append("<h2>Campus Performance Snapshot</h2><table><thead><tr><th>Campus</th><th>Appr</th><th>Mean</th><th>Med</th><th>High</th><th>Pass%</th><th>&gt;=3.5</th><th>Top 5</th><th>Top 10</th><th>Top 25</th><th>Top 50</th><th>Top 100</th><th>Bottom 100</th></tr></thead><tbody>")
     for s in data["campus_stats"]:
         rc = " class='fec-row'" if s["campus"] == focus else ""
-        html.append(f"<tr{rc}><td class='center data-bold'>{_html.escape(s['campus'])} (#{s['standing_rank']})</td><td class='center'>{s['appeared']}</td><td class='center data-bold'>{s['mean_sgpa']:.2f}</td><td class='center'>{s['median_sgpa']:.2f}</td><td class='center'>{s['highest_sgpa']:.2f}</td><td class='center'>{s['pass_rate']:.1f}%</td><td class='center'>{s['honours_count']} ({s['honours_pct']:.0f}%)</td><td class='center'>{s['top_10']}</td><td class='center'>{s['top_25']}</td><td class='center'>{s['top_50']}</td><td class='center'>{s['top_100']}</td><td class='center'>{s['bottom_100']}</td></tr>")
+        html.append(f"<tr{rc}><td class='center data-bold'>{_html.escape(s['campus'])} (#{s['standing_rank']})</td><td class='center'>{s['appeared']}</td><td class='center data-bold'>{s['mean_sgpa']:.2f}</td><td class='center'>{s['median_sgpa']:.2f}</td><td class='center'>{s['highest_sgpa']:.2f}</td><td class='center'>{s['pass_rate']:.1f}%</td><td class='center'>{s['honours_count']} ({s['honours_pct']:.0f}%)</td><td class='center'>{s['top_5']}</td><td class='center'>{s['top_10']}</td><td class='center'>{s['top_25']}</td><td class='center'>{s['top_50']}</td><td class='center'>{s['top_100']}</td><td class='center'>{s['bottom_100']}</td></tr>")
     html.append("</tbody></table>")
     for title, pref, trows in [("Top Merit Hierarchy (Top 5 to Top 100)", "Top", data["top_tiers"]), ("Bottom Merit Hierarchy (Bottom 5 to Bottom 100)", "Bottom", data["bottom_tiers"])]:
         if not trows:
