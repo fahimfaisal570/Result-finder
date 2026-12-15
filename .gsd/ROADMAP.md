@@ -117,5 +117,24 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
   - [x] Task 21.1: Add `export_profiles_bundle` / `import_profiles_bundle` (`database.py`), download button (`pages/results.py`), and local sidebar importer (`app.py`)
   - [x] Task 21.2: Add unit tests (`tests/test_full_system.py`) and verify `py_compile` + `pytest -q` (56/56 pass)
 
+- [x] Wave 22: Dynamic Campus Header & Identity Resolution
+  - [x] Task 22.1: Add `resolve_college_full_name()` (`database.py`) and refine `_infer_college_title()` (`cli_scraper.py`)
+  - [x] Task 22.2: Pass explicit `college_title` in `pages/results.py` & `pages/transcript.py`; display active non-FEC campus name on top in `app.py` & `pages/analytics.py`
+  - [x] Task 22.3: Port `_infer_college_title` + `college_title` resolution onto `main` branch
+
+- [x] Wave 23: Pure-Python All-Campus Merit & Hierarchy Engine + Report Generator
+  - [x] Task 23.1: Add `DEFAULT_HIERARCHY_TIERS = (5, 10, 25, 50, 100)` & `compute_campus_hierarchy()` (`cli_scraper.py`)
+  - [x] Task 23.2: Add `generate_all_campus_comparison_report()` and upgrade `generate_pdf_from_html()` with row highlights & hierarchy column widths
+
+- [x] Wave 24: Analytics & Results UI Integration
+  - [x] Task 24.1: Add bulk `get_all_campus_exam_ranking()` (`database.py`)
+  - [x] Task 24.2: Add Focus Campus selector, Top/Bottom hierarchy preview & PDF/HTML download to `pages/analytics.py` Tab 6 and `pages/results.py`
+
+- [x] Wave 25: Automated Dual-PDF Delivery (`exam_monitor/auto_pdf_mailer.py`)
+  - [x] Task 25.1: Extend `send_pdf_email(..., extra_attachments=...)` and aggregate multi-campus results in `process_and_mail()` to attach All-Campus Hierarchy PDF alongside FEC's 3-table PDF
+
+- [x] Wave 26: Ralph Loop Verification & CodeRabbit Gate
+  - [x] Task 26.1: Add 4 unit/integration tests (`tests/test_full_system.py`) and confirm `61/61` pass (`pytest -q`) & `py_compile` clean
+
 
 

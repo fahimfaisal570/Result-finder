@@ -16,18 +16,44 @@ ui.inject_essential_ui()
 # --- Logic Blocks ---
 
 # --- Branded Header ---
-logo_col, text_col = st.columns([1, 6], vertical_alignment="center")
-with logo_col:
-    if os.path.exists("college_logo.png"):
-        st.image("college_logo.png", width=85)
-with text_col:
+_hdr_mode = st.session_state.get("app_mode_radio", "Saved Profiles")
+_hdr_campus = "FEC"
+if _hdr_mode == "Interactive Scan":
+    _hdr_campus = st.session_state.get("interactive_campus_pills", "FEC") or "FEC"
+else:
+    _sel_cmp = st.session_state.get("app_campus_filter", "FEC")
+    if _sel_cmp and _sel_cmp != "All":
+        _hdr_campus = _sel_cmp
+    elif st.session_state.get("app_profile_select"):
+        _hdr_campus = db.resolve_college_full_name(profile_name=st.session_state.get("app_profile_select"))
+        # Normalize back to abbr if full name returned
+        for _abbr, _full in db.DU_COLLEGES.items():
+            if _hdr_campus == _full:
+                _hdr_campus = _abbr
+                break
+
+_hdr_is_non_fec = _hdr_campus not in ("FEC", "All")
+if _hdr_is_non_fec:
+    _hdr_full = db.resolve_college_full_name(_hdr_campus)
     st.markdown(
-        '<div style="font-family: Outfit, sans-serif; font-size: 2.35rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; color: var(--text-color);">'
-        'Edu<span style="background: linear-gradient(135deg, #10b981 0%, #34d399 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Nexus</span>'
-        '</div>',
+        f'<div style="font-family: Outfit, sans-serif; font-size: 2.1rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--text-color);">'
+        f'{_hdr_full} <span style="font-size: 1.15rem; opacity: 0.7;">({_hdr_campus})</span></div>',
         unsafe_allow_html=True
     )
-    st.caption("A premium web dashboard for academic result analytics and cohort intelligence.")
+    st.caption("EduNexus — Multi-campus academic result analytics and cohort intelligence.")
+else:
+    logo_col, text_col = st.columns([1, 6], vertical_alignment="center")
+    with logo_col:
+        if os.path.exists("college_logo.png"):
+            st.image("college_logo.png", width=85)
+    with text_col:
+        st.markdown(
+            '<div style="font-family: Outfit, sans-serif; font-size: 2.35rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; color: var(--text-color);">'
+            'Edu<span style="background: linear-gradient(135deg, #10b981 0%, #34d399 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Nexus</span>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+        st.caption("A premium web dashboard for academic result analytics and cohort intelligence.")
 
 if 'programs' not in st.session_state:
     # Try the DB meta-cache first — avoids a live HTTP round-trip on every wakeup from sleep.
@@ -53,7 +79,7 @@ with st.sidebar:
         'Edu<span style="background: linear-gradient(135deg, #10b981 0%, #34d399 55%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Nexus</span></div>',
         unsafe_allow_html=True
     )
-    mode = st.radio("Mode", ["Interactive Scan", "Saved Profiles"], index=1)
+    mode = st.radio("Mode", ["Interactive Scan", "Saved Profiles"], index=1, key="app_mode_radio")
 
 if mode == "Interactive Scan":
     with st.sidebar:
@@ -290,10 +316,13 @@ else: # Saved Profiles Mode
             k for k in profiles.keys()
             if selected_campus == "All" or (profiles[k].get("college") or "FEC").upper() == selected_campus
         )
-        p_selected = st.sidebar.selectbox("Select Profile", filtered_profiles or db.sort_profile_names(profiles.keys()))
+        p_selected = st.sidebar.selectbox("Select Profile", filtered_profiles or db.sort_profile_names(profiles.keys()), key="app_profile_select")
         profile_data = profiles[p_selected]
         is_prov = profile_data.get('is_provisional', False)
+        _p_col_abbr = (profile_data.get('college') or 'FEC').upper()
+        _p_col_full = db.resolve_college_full_name(_p_col_abbr)
 
+        st.caption(f"Campus: **{_p_col_full} ({_p_col_abbr})**")
         st.header(f"Profile: {p_selected}")
         # Fetch exams once for this profile — reused by provisional check, classify, and add-student below
         exams_raw = cs.fetch_exams(profile_data.get('pro_id')) if profile_data.get('pro_id') else {}

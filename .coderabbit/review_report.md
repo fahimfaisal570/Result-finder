@@ -1,6 +1,6 @@
 # Code Rabbit Review Report
 **Author:** Senior Review Agent (Code Rabbit Superpower)
-**Target Branch / Commit:** `v2` / Multi-College DU CSE Support & Campus Comparison (Waves 14–17)
+**Target Branch / Commit:** `v2` / Dynamic Campus Headers & All-Campus Hierarchy Comparison PDF (Waves 22–26)
 
 ## Severity Breakdown
 - 🔴 **Critical**: 0
@@ -11,20 +11,18 @@
 ## Findings
 
 ### 🔴 Critical
-*None.* (Resolved pre-implementation: cross-college `get_senior_batch_profiles` isolation, pre-2022 numeric `reg_no` collision scoping in `get_student_data_for_exam` and `search_students_across_profiles`, and FEC-only head email guard in `exam_monitor/auto_pdf_mailer.py`.)
+*None.* (Pre-implementation mitigations verified: `0.00 Promoted` ungraded portal artifacts excluded from Bottom-100 ranking into unranked notes while preserving genuine `0.00 Failed` / `Not Promoted` records; cross-campus `get_all_campus_exam_ranking` guards against 1-student stray guest profiles.)
 
 ### 🟡 Major
-*None.*
+*None.* (Verified `fpdf2` ASCII/latin-1 safety, dynamic `col_spec` widths, `fec-row` highlight fill, and explicit `college_title` propagation across `results.py`, `transcript.py`, `app.py`, and `analytics.py`.)
 
 ### 🟢 Minor
 *None.*
 
 ### 🔵 Style/Info
-- **File:** `scripts/backfill_cse_07_09.py`
-  - **Note:** Scans `1–2000` per batch (`07`–`09`) across main + 2 immediate senior sessions in a single pass and partitions by `College Name`. Non-FEC batches `10–13` (10-digit Modulo-10 regs) are deferred; schema and UI are ready when added.
+- **Note:** `DEFAULT_HIERARCHY_TIERS = (5, 10, 25, 50, 100)` dynamically clamps when cohort `N < 100` and flags middle-rank overlap when `N < 200`.
 
 ---
 ## Verification Summary
-- **Tests:** `52/52` passed (`pytest -q`).
-- **Syntax:** `py_compile` clean across `app.py`, `database.py`, `cli_scraper.py`, `v2_auto_sync.py`, `exam_monitor/auto_pdf_mailer.py`, and all `pages/*.py`.
-- **DB Audit:** Verified 9 non-FEC CSE profiles (`mec cse 07..09`, `niter cse 07..09`, `sec cse 08..09`, `simt cse 09`) stored separately with `college` metadata and zero FEC contamination.
+- **Tests:** `61/61` passed (`pytest -q`).
+- **Syntax:** `py_compile` clean across `app.py`, `database.py`, `cli_scraper.py`, `pages/results.py`, `pages/transcript.py`, `pages/analytics.py`, `exam_monitor/auto_pdf_mailer.py`, and `tests/test_full_system.py`.

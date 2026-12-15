@@ -35,4 +35,5 @@
 - Wave 16: Batches 07–09 DU CSE Backfill completed (9 non-FEC profiles populated in `result_finder.db` via 1–2000 scan)
 - Wave 17: Multi-Campus Monitor Sync & CodeRabbit Gate completed (52/52 tests pass, `main` + `v2` updated locally without pushing)
 - Waves 18–21: All-Campus Discovery Mode, Senior Re-Add Mod-10 UI, One-Click Campus Provisioning + Main Exam Batch Scan, and Cloud-to-Local JSON Sync Bundle completed (56/56 tests pass)
+- Waves 22–26: Dynamic Campus Top Headers (all surfaces) & All-Campus Merit Ranking + Hierarchy Comparison PDF (`Top/Bottom 5, 10, 25, 50, 100`) completed across Analytics, Results, and Exam Monitor (61/61 tests pass)
 

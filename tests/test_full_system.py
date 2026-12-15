@@ -362,6 +362,104 @@ class TestFullSystem(unittest.TestCase):
         self.assertEqual(calls[102], 1)  # NOT_FOUND never retried
         self.assertEqual([t[0] for t in cs.LAST_SCAN_FAILED_TASKS], [103])
 
+    def test_non_fec_report_header_never_falls_back_to_fec(self):
+        """Wave 22: explicit college_title overrides fallback to Faridpur Engineering College."""
+        self.assertEqual(db.resolve_college_full_name("MEC"), "Mymensingh Engineering College")
+        self.assertEqual(db.resolve_college_full_name(profile_name="niter cse 09"), "National Institute of Textile Engineering and Research")
+        retake_html = cs.generate_retake_report([], "Retake Exam", return_html=True, college_title="Mymensingh Engineering College")
+        self.assertIn("Mymensingh Engineering College", retake_html)
+        self.assertNotIn("Faridpur Engineering College", retake_html)
+        tr_html = cs.generate_transcript_report(
+            [{"Registration No": 1001, "Name": "MEC Student", "GPA": "3.50", "CGPA": "3.50", "Overall Result": "Promoted", "Subjects": []}],
+            "Academic History", "MEC Student", return_html=True, college_title="Mymensingh Engineering College"
+        )
+        self.assertIn("Mymensingh Engineering College", tr_html)
+        self.assertNotIn("Faridpur Engineering College", tr_html)
+
+    def test_compute_campus_hierarchy_tiers_and_pdf(self):
+        """Wave 23: verifies (5,10,25,50,100) tiers, CGPA tie-break, 0.0 Promoted exclusion, 0.0 Failed retention, and PDF bytes."""
+        self.assertEqual(cs.DEFAULT_HIERARCHY_TIERS, (5, 10, 25, 50, 100))
+        pool = []
+        # 3-way tie at 4.00 broken by CGPA (FEC 3.90 > MEC 3.80 > NITER 3.70)
+        pool.append({"Registration No": 901, "Name": "FEC Tie1", "College": "Faridpur Engineering College", "GPA": "4.00", "CGPA": "3.90", "Overall Result": "Promoted", "_sess_id": "22"})
+        pool.append({"Registration No": 801, "Name": "MEC Tie2", "College": "Mymensingh Engineering College", "GPA": "4.00", "CGPA": "3.80", "Overall Result": "Promoted", "_sess_id": "22"})
+        pool.append({"Registration No": 701, "Name": "NITER Tie3", "College": "National Institute of Textile Engineering and Research", "GPA": "4.00", "CGPA": "3.70", "Overall Result": "Promoted", "_sess_id": "22"})
+        for idx in range(4, 121):
+            col = ["Faridpur Engineering College", "Mymensingh Engineering College", "Shyamoli Engineering College"][idx % 3]
+            gpa = round(max(1.50, 3.99 - idx * 0.02), 2)
+            pool.append({"Registration No": 1000 + idx, "Name": f"Stu {idx}", "College": col, "GPA": f"{gpa:.2f}", "CGPA": "3.10", "Overall Result": "Promoted", "_sess_id": "22"})
+        # 0.00 Failed MUST stay in bottom; 0.00 Promoted artifact MUST be excluded from Bottom-100
+        pool.append({"Registration No": 9991, "Name": "Genuine Fail", "College": "Shyamoli Engineering College", "GPA": "0.00", "CGPA": "1.20", "Overall Result": "Failed", "_sess_id": "22"})
+        pool.append({"Registration No": 9992, "Name": "Ungraded Artifact", "College": "Saic Institute of Management and Technology", "GPA": "0.00", "CGPA": "2.44", "Overall Result": "Promoted", "_sess_id": "22"})
+
+        hier = cs.compute_campus_hierarchy(pool, focus_college="FEC")
+        self.assertEqual(hier["total_ranked"], 121)
+        self.assertEqual(len(hier["unranked"]), 1)
+        self.assertEqual(hier["ranked"][0]["campus"], "FEC")
+        self.assertEqual(hier["ranked"][-1]["reg_no"], "9991")
+        self.assertEqual([t["k"] for t in hier["top_tiers"]], [5, 10, 25, 50, 100])
+        self.assertEqual([t["k"] for t in hier["bottom_tiers"]], [5, 10, 25, 50, 100])
+        self.assertTrue(hier["has_overlap"])
+
+        html_out = cs.generate_all_campus_comparison_report(pool, "CSE 09 3-2 Exam", focus_college="FEC")
+        self.assertIn("Combined All-Campus SGPA Merit List", html_out)
+        self.assertIn("Top Merit Hierarchy (Top 5 to Top 100)", html_out)
+        self.assertIn("Bottom Merit Hierarchy (Bottom 5 to Bottom 100)", html_out)
+        pdf_bytes = cs.generate_pdf_from_html(html_out)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+    def test_db_all_campus_exam_ranking_query(self):
+        """Wave 24: bulk cross-campus exam ranking query returns all peer campus students."""
+        db.save_profile_and_results(
+            "cse 09", "14", "22",
+            [{"Registration No": 901, "_sess_id": "22", "Name": "FEC A", "GPA": "3.90", "CGPA": "3.80", "Overall Result": "Promoted", "Subjects": []}],
+            "1889", "3rd year 2nd Semester Examination of 2024", college="FEC"
+        )
+        db.save_profile_and_results(
+            "mec cse 09", "14", "22",
+            [{"Registration No": 1301, "_sess_id": "22", "Name": "MEC B", "GPA": "3.70", "CGPA": "3.60", "Overall Result": "Promoted", "Subjects": []}],
+            "1889", "3rd year 2nd Semester Examination of 2024", college="MEC"
+        )
+        rows, ename = db.get_all_campus_exam_ranking(exam_id="1889", dept="CSE", batch_num=9)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r["_college"] for r in rows}, {"FEC", "MEC"})
+        self.assertIn("3rd year 2nd Semester", ename)
+
+    def test_mailer_dual_pdf_attachment_on_multicampus_exam(self):
+        """Wave 25: auto_pdf_mailer attaches All-Campus Hierarchy PDF alongside FEC 3-table PDF."""
+        import exam_monitor.auto_pdf_mailer as apm
+        from unittest.mock import patch, MagicMock
+
+        fake_profiles = {
+            "cse 09": {"pro_id": "14", "sess_id": "22", "college": "FEC", "regs": [[901, "22", "FEC Stu"]]},
+            "mec cse 09": {"pro_id": "14", "sess_id": "22", "college": "MEC", "regs": [[1301, "22", "MEC Stu"]]},
+        }
+        fec_res = [{"Registration No": 901, "_sess_id": "22", "Name": "FEC Stu", "College": "Faridpur Engineering College", "GPA": "3.90", "CGPA": "3.85", "Overall Result": "Promoted", "Subjects": [{"code": "CSE-3201", "name": "OS", "grade": "A+", "gp": "4.00"}]}]
+        mec_res = [{"Registration No": 1301, "_sess_id": "22", "Name": "MEC Stu", "College": "Mymensingh Engineering College", "GPA": "3.75", "CGPA": "3.70", "Overall Result": "Promoted", "Subjects": [{"code": "CSE-3201", "name": "OS", "grade": "A", "gp": "3.75"}]}]
+
+        sent_msgs = []
+        mock_smtp = MagicMock()
+        mock_smtp.send_message.side_effect = lambda msg, **kw: sent_msgs.append(msg)
+
+        def fake_scan(tasks, pro_id, exam_id, target_college="all", num_threads=10, **kw):
+            return fec_res if target_college == "all" else mec_res
+
+        with patch.object(apm, "identify_all_batches_for_exam", return_value=list(fake_profiles.items())), \
+             patch.object(apm.cs, "fetch_programs_and_sessions", return_value=({}, {})), \
+             patch.object(apm.cs, "run_batch_scan_engine", side_effect=fake_scan), \
+             patch.object(apm, "detect_readds_main_branch", return_value=([], [])), \
+             patch("builtins.open", patch("builtins.open").start()), \
+             patch("json.load", return_value=fake_profiles), \
+             patch("smtplib.SMTP_SSL", return_value=mock_smtp), \
+             patch.dict(os.environ, {"EMAIL_USER": "a@b.com", "EMAIL_PASS": "pw", "RECEIVER_EMAIL": "to@b.com"}):
+            ok = apm.process_and_mail("14", "CSE", "1889", "3rd year 2nd Semester Examination of 2024")
+
+        self.assertTrue(ok)
+        self.assertEqual(len(sent_msgs), 1)
+        att_names = [p.get_filename() for p in sent_msgs[0].get_payload() if p.get_filename()]
+        self.assertIn("cse_09_Results.pdf", att_names)
+        self.assertIn("AllCampus_cse_09_Comparison_Hierarchy.pdf", att_names)
+
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.
         # Temp files are cleaned up by OS eventually or when the process ends.

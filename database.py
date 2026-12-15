@@ -40,6 +40,25 @@ DU_COLLEGES = {
 }
 
 
+def resolve_college_full_name(college_code: str = None, profile_name: str = None, profiles: dict = None) -> str:
+    """Resolve full institution name from an abbreviation, profile dict, or profile name."""
+    code = str(college_code or "").strip().upper()
+    if not code and profile_name:
+        if profiles and profile_name in profiles:
+            code = str(profiles[profile_name].get("college") or "").strip().upper()
+        if not code:
+            low = str(profile_name).strip().lower()
+            for abbr in DU_COLLEGES:
+                if abbr != "FEC" and low.startswith(abbr.lower() + " "):
+                    code = abbr
+                    break
+            if not code:
+                code = "FEC"
+    if code in DU_COLLEGES:
+        return DU_COLLEGES[code]
+    return code or DU_COLLEGES["FEC"]
+
+
 def get_dept_from_profile(profile_name: str) -> str:
     """Map profile names like 'cse 09' or 'eee 09' to PDF department keys."""
     p = str(profile_name).lower()
@@ -3020,6 +3039,121 @@ def get_cross_batch_comparison(profile_names: list[str], semester_pattern: str) 
         }
         
     return results
+
+
+def get_all_campus_exam_ranking(
+    profile_names: list[str] = None,
+    semester_pattern: str = None,
+    exam_id: str = None,
+    dept: str = None,
+    batch_num: int = None,
+) -> tuple[list[dict], str]:
+    """Fetch combined student rows across multiple campus profiles for hierarchy ranking."""
+    RETAKE_KEYWORDS = ("retake", "re-take", "improvement", "special", "make-up", "makeup", "supplementary")
+    target_pairs = []  # [(profile_name, exam_id, exam_name)]
+    resolved_exam_name = ""
+
+    with get_connection() as conn:
+        if profile_names and semester_pattern:
+            ph = ",".join("?" * len(profile_names))
+            rows = conn.execute(
+                f"""SELECT profile_name, exam_id, exam_name, COUNT(reg_no) AS cnt
+                    FROM exam_results
+                    WHERE profile_name IN ({ph}) AND exam_name LIKE ?
+                    GROUP BY profile_name, exam_id, exam_name""",
+                tuple(profile_names) + (f"%{semester_pattern}%",),
+            ).fetchall()
+            by_prof = defaultdict(list)
+            for pname, eid, ename, cnt in rows:
+                by_prof[pname].append((eid, ename, cnt))
+            for pname in profile_names:
+                best = None
+                best_cnt = -1
+                best_eid_int = -1
+                for eid, ename, cnt in by_prof.get(pname, []):
+                    if any(kw in (ename or "").lower() for kw in RETAKE_KEYWORDS):
+                        continue
+                    try:
+                        eid_int = int(eid)
+                    except (ValueError, TypeError):
+                        eid_int = 0
+                    if cnt > best_cnt or (cnt == best_cnt and eid_int > best_eid_int):
+                        best_cnt = cnt
+                        best_eid_int = eid_int
+                        best = (eid, ename)
+                if best:
+                    target_pairs.append((pname, best[0], best[1]))
+                    if not resolved_exam_name:
+                        resolved_exam_name = best[1] or ""
+        elif exam_id:
+            rows = conn.execute(
+                """SELECT er.profile_name, er.exam_name, COUNT(er.reg_no) AS cnt
+                   FROM exam_results er
+                   JOIN profiles p ON er.profile_name = p.name
+                   WHERE er.exam_id = ?
+                   GROUP BY er.profile_name, er.exam_name""",
+                (str(exam_id),),
+            ).fetchall()
+            eligible = []
+            for pname, ename, cnt in rows:
+                if dept and get_dept_from_profile(pname).upper() != dept.upper():
+                    continue
+                if batch_num is not None:
+                    pb = _extract_batch_number(pname)
+                    if pb is not None and pb != batch_num:
+                        continue
+                eligible.append((pname, ename, cnt))
+            max_cnt = max((c for _, _, c in eligible), default=0)
+            for pname, ename, cnt in eligible:
+                # Guard against 1-student stray guest profiles when real cohorts exist
+                if max_cnt >= 5 and cnt < 3 and batch_num is None:
+                    continue
+                target_pairs.append((pname, str(exam_id), ename))
+                if not resolved_exam_name and ename:
+                    resolved_exam_name = ename
+
+        if not target_pairs:
+            return [], resolved_exam_name
+
+        clauses = []
+        params = []
+        for pname, eid, _ in target_pairs:
+            clauses.append("(er.profile_name = ? AND er.exam_id = ?)")
+            params.extend([pname, str(eid)])
+
+        sql = f"""
+            SELECT er.reg_no,
+                   COALESCE(s.name, 'Unknown') AS student_name,
+                   COALESCE(p.college, 'FEC') AS college_code,
+                   er.result_status,
+                   er.gpa,
+                   er.cgpa,
+                   er.sess_id,
+                   er.profile_name
+            FROM exam_results er
+            JOIN profiles p ON er.profile_name = p.name
+            LEFT JOIN students s ON er.profile_name = s.profile_name
+                                AND er.reg_no = s.reg_no
+                                AND er.sess_id = s.sess_id
+            WHERE {" OR ".join(clauses)}
+        """
+        fetched = conn.execute(sql, tuple(params)).fetchall()
+
+    records = []
+    for reg_no, sname, col_code, status, gpa, cgpa, sid, pname in fetched:
+        col_norm = (col_code or "FEC").strip().upper()
+        records.append({
+            "Registration No": reg_no,
+            "Name": sname or "Unknown",
+            "College": resolve_college_full_name(col_norm),
+            "_college": col_norm,
+            "Overall Result": status or "-",
+            "GPA": gpa if gpa is not None else "-",
+            "CGPA": cgpa if cgpa is not None else "-",
+            "_sess_id": sid or "AUTO",
+            "profile_name": pname,
+        })
+    return records, resolved_exam_name
 
 
 # ---------------------------------------------------------------------------

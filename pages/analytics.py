@@ -84,6 +84,7 @@ def get_promotion_rules(exam_label):
 # ---------------------------------------------------------------------------
 
 st.page_link("app.py", label="← Back to Dashboard", icon=":material/arrow_back:")
+_analytics_campus_banner = st.empty()
 st.title("Integrated Batch Analytics")
 st.markdown("Measuring first-chance performance, cohort bottlenecks, and strategic eligibility.")
 
@@ -108,6 +109,9 @@ sorted_profiles = db.sort_profile_names(
 if not sorted_profiles:
   sorted_profiles = db.sort_profile_names(profiles.keys())
 profile_name = st.sidebar.selectbox("Select Batch:", sorted_profiles)
+_active_col_abbr = (profiles.get(profile_name, {}).get("college") or "FEC").upper()
+_active_col_full = db.resolve_college_full_name(_active_col_abbr)
+_analytics_campus_banner.caption(f"Campus: **{_active_col_full} ({_active_col_abbr})**")
 exams = load_exams(profile_name)
 _is_provisional = profiles.get(profile_name, {}).get('is_provisional', False)
 
@@ -1382,8 +1386,8 @@ with tabs[4]:
 # TAB 6: CAMPUS COMPARISON (DU CSE)
 # =========================================================================
 with tabs[5]:
-  st.subheader("DU CSE Campus Comparison")
-  st.caption("Compare Faridpur Engineering College (FEC) against other DU constituent/affiliated CSE campuses.")
+  st.subheader("DU Engineering Campus Comparison")
+  st.caption("Compare DU constituent and affiliated engineering campuses across batches, semesters, and merit tiers.")
 
   cse_profiles = {
     k: v for k, v in profiles.items()
@@ -1520,6 +1524,72 @@ with tabs[5]:
               ),
             ).properties(height=340)
             st.altair_chart(box_cmp, width='stretch')
+
+        # --- All-Campus Merit Ranking & Hierarchy Export ---
+        if len(comp_data) >= 2:
+          st.divider()
+          st.markdown("#### All-Campus Merit Ranking & Hierarchy PDF")
+          cmp_col_opts = sorted({(cse_profiles.get(p, {}).get("college") or "FEC").upper() for p in comp_data})
+          def_focus = selected_campus if selected_campus in cmp_col_opts else ("FEC" if "FEC" in cmp_col_opts else cmp_col_opts[0])
+          focus_cmp = st.selectbox(
+            "Focus Campus for Hierarchy & Highlight:",
+            options=cmp_col_opts,
+            index=cmp_col_opts.index(def_focus),
+            key=f"cmp_focus_{sel_batch}_{sel_sem_pat}"
+          )
+          all_campus_rows, cmp_exam_title = db.get_all_campus_exam_ranking(
+            profile_names=list(comp_data.keys()),
+            semester_pattern=sel_sem_pat
+          )
+          if all_campus_rows:
+            hier = cs.compute_campus_hierarchy(all_campus_rows, focus_college=focus_cmp)
+            top_map = {t["k"]: t for t in hier["top_tiers"]}
+            bot_map = {t["k"]: t for t in hier["bottom_tiers"]}
+            hk_cols = st.columns(6)
+            for col_w, (lbl, val) in zip(hk_cols, [
+              ("Ranked Total", str(hier["total_ranked"])),
+              ("Top 5", f"{top_map[5]['focus_count']}/5" if 5 in top_map else "-"),
+              ("Top 10", f"{top_map[10]['focus_count']}/10" if 10 in top_map else "-"),
+              ("Top 25", f"{top_map[25]['focus_count']}/25" if 25 in top_map else "-"),
+              ("Top 50", f"{top_map[50]['focus_count']}/50" if 50 in top_map else "-"),
+              ("Top 100 / Bot 100", f"{top_map.get(100, {}).get('focus_count', '-')} / {bot_map.get(100, {}).get('focus_count', '-')}"),
+            ]):
+              col_w.metric(lbl, val)
+
+            with st.expander("Preview Combined Ranking & Hierarchy Tables", expanded=False):
+              st.dataframe(pd.DataFrame(hier["ranked"])[["rank", "reg_no", "name", "campus", "status", "gpa", "cgpa"]], hide_index=True, width='stretch')
+              if hier["top_tiers"]:
+                st.caption("Top Merit Hierarchy (5, 10, 25, 50, 100)")
+                st.dataframe(pd.DataFrame([{"Tier": f"Top {t['k']}", "Cutoff": t["cutoff"], **t["counts"], f"{focus_cmp} Batch %": f"{t['focus_batch_pct']:.1f}%"} for t in hier["top_tiers"]]), hide_index=True, width='stretch')
+              if hier["bottom_tiers"]:
+                st.caption("Bottom Merit Hierarchy (5, 10, 25, 50, 100)")
+                st.dataframe(pd.DataFrame([{"Tier": f"Bottom {t['k']}", "Cutoff": t["cutoff"], **t["counts"], f"{focus_cmp} Batch %": f"{t['focus_batch_pct']:.1f}%"} for t in hier["bottom_tiers"]]), hide_index=True, width='stretch')
+
+            cmp_report_title = cmp_exam_title or f"CSE Batch {sel_batch:02d} - {sel_sem_pat}"
+            cmp_html = cs.generate_all_campus_comparison_report(all_campus_rows, cmp_report_title, focus_college=focus_cmp)
+            dl_c1, dl_c2 = st.columns(2)
+            with dl_c1:
+              try:
+                cmp_pdf = cs.generate_pdf_from_html(cmp_html)
+                st.download_button(
+                  label="Download All-Campus Hierarchy PDF",
+                  data=cmp_pdf,
+                  file_name=f"AllCampus_CSE_{sel_batch:02d}_{sel_sem_pat.replace(' ', '_')}_Hierarchy.pdf",
+                  mime="application/pdf",
+                  width='stretch',
+                  key=f"dl_cmp_pdf_{sel_batch}_{sel_sem_pat}_{focus_cmp}"
+                )
+              except Exception as pe:
+                st.error(f"Comparison PDF failed: {pe}")
+            with dl_c2:
+              st.download_button(
+                label="Download Combined HTML Report",
+                data=cmp_html.encode("utf-8"),
+                file_name=f"AllCampus_CSE_{sel_batch:02d}_{sel_sem_pat.replace(' ', '_')}_Hierarchy.html",
+                mime="text/html",
+                width='stretch',
+                key=f"dl_cmp_html_{sel_batch}_{sel_sem_pat}_{focus_cmp}"
+              )
 
 
 ui.add_contact_section()

@@ -123,7 +123,10 @@ student_name = history[0].get("Name") or history[0].get("Student Name") or f"Stu
 
 # --- Generate Native CLI HTML Transcript ---
 try:
-    html_out = cs.generate_transcript_report(history, "Academic History", student_name, return_html=True)
+    _tr_college_title = None
+    if not any(r.get("College") for r in history) and profile_name:
+        _tr_college_title = db.resolve_college_full_name(profile_name=profile_name, profiles=db.get_profiles())
+    html_out = cs.generate_transcript_report(history, "Academic History", student_name, return_html=True, college_title=_tr_college_title)
 except Exception as e:
     st.error(f"CLI HTML generation failed: {e}")
     st.stop()

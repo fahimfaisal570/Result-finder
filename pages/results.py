@@ -29,6 +29,7 @@ if not exam_id and not batch_exams_b64:
 regs = []
 pro_id = ""
 sess_id = "" # Master session for report tagging
+report_college_title = None
 
 # 1. Source: Multi-Batch Payload (High Priority)
 if payload_b64:
@@ -53,8 +54,9 @@ elif profile_name:
             p_data = profiles[profile_name]
             pro_id = p_data.get("pro_id")
             sess_id = p_data.get("sess_id")
+            p_col = (p_data.get("college") or "FEC").upper()
+            report_college_title = db.resolve_college_full_name(p_col)
             if target_college == "all":
-                p_col = (p_data.get("college") or "FEC").upper()
                 target_college = "all" if p_col == "FEC" else p_col 
             regs_raw = p_data.get("regs", [])
             for r in regs_raw:
@@ -82,6 +84,8 @@ else:
     sess_id = sess_id_manual or "AUTO" # Ensure sess_id is defined for report links
     regs = [(r, sess_id) for r in manual_regs]
     profile_name = "Manual Scan"
+    if str(target_college or "").strip().lower() != "all":
+        report_college_title = db.resolve_college_full_name(target_college)
 
 if not regs:
     st.error("No student registrations to scan.")
@@ -259,13 +263,13 @@ else:
 
     if is_retake_exam:
         # --- Retake/Improvement Exam: transcript-style per-student output ---
-        html_out = cs.generate_retake_report(results or [], exam_name, return_html=True)
+        html_out = cs.generate_retake_report(results or [], exam_name, return_html=True, college_title=report_college_title)
         st.html(html_out)
     else:
         if not results:
             st.warning("No results found. The portal might be busy or the session expired. Try again or check the CLI.")
             st.stop()
-        html_out = cs.generate_html_report(results, exam_name, pro_id=pro_id, sess_id=sess_id)
+        html_out = cs.generate_html_report(results, exam_name, pro_id=pro_id, sess_id=sess_id, college_title=report_college_title)
         st.html(html_out)
 
     if results:
@@ -552,5 +556,36 @@ else:
             )
         except Exception as pe:
             st.error(f"PDF generation failed: {pe}")
+
+    # --- All-Campus Merit & Hierarchy Comparison PDF (when >=2 campuses exist) ---
+    if not is_retake_exam:
+        _cmp_pool = []
+        _cmp_focus = "FEC"
+        _res_campuses = {cs.college_to_initials(r.get("College", "")) for r in (results or []) if r.get("College")} - {"?"}
+        if len(_res_campuses) >= 2:
+            _cmp_pool = results
+        elif profile_name and profile_name != "Manual Scan" and exam_id:
+            _p_meta = db.get_profiles().get(profile_name, {})
+            _cmp_focus = (_p_meta.get("college") or "FEC").upper()
+            _cmp_pool, _ = db.get_all_campus_exam_ranking(
+                exam_id=exam_id,
+                dept=db.get_dept_from_profile(profile_name),
+                batch_num=db._extract_batch_number(profile_name),
+            )
+        _pool_campuses = {cs.college_to_initials(r.get("College", "")) for r in _cmp_pool if r.get("College")} - {"?"}
+        if len(_pool_campuses) >= 2:
+            try:
+                _cmp_html = cs.generate_all_campus_comparison_report(_cmp_pool, exam_name, focus_college=_cmp_focus)
+                _cmp_pdf = cs.generate_pdf_from_html(_cmp_html)
+                st.download_button(
+                    label="Download All-Campus Hierarchy PDF",
+                    data=_cmp_pdf,
+                    file_name=f"AllCampus_{profile_name.replace(' ', '_')}_{exam_id}_Hierarchy.pdf",
+                    mime="application/pdf",
+                    width='stretch',
+                    key=f"dl_allcampus_pdf_{profile_name}_{exam_id}"
+                )
+            except Exception as ce:
+                st.error(f"All-Campus PDF failed: {ce}")
 
 ui.add_contact_section()
