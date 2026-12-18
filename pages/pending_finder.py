@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import sys
 import os
+import re
 
 # Setup page config and essential UI
 st.set_page_config(page_title="Pending Retake & Improvement Finder", page_icon="favicon.ico", layout="wide")
@@ -33,17 +34,31 @@ selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts or ["FEC"])
 dept = st.sidebar.selectbox("Select Department:", ["CSE", "EEE", "Civil"])
 
 # Find matching profiles for campus + department
-matching_profiles = [
+matching_profiles = db.sort_profile_names([
     p for p, pdata in profiles.items()
     if db.get_dept_from_profile(p).upper() == dept.upper()
     and (selected_campus == "All Campuses" or (pdata.get("college") or "FEC").upper() == selected_campus)
-]
+])
 
 if not matching_profiles:
-    st.info(f"No profiles found for department {dept}.")
+    st.info(f"No profiles found for {selected_campus} — {dept}.")
     st.stop()
 
-st.sidebar.caption(f"Batches in {dept}: {', '.join(sorted(matching_profiles))}")
+def _extract_batch(p_name: str) -> str:
+    m = re.search(r'(\d+)\s*$', p_name.strip())
+    return m.group(1) if m else p_name.strip()
+
+avail_batches = sorted({_extract_batch(p) for p in matching_profiles}, key=lambda b: (int(b) if b.isdigit() else 9999, b))
+selected_batches = st.sidebar.multiselect(
+    "Filter Batches (Optional):",
+    options=avail_batches,
+    default=[],
+    help="Leave empty to include all batches."
+)
+if selected_batches:
+    matching_profiles = [p for p in matching_profiles if _extract_batch(p) in selected_batches]
+
+st.sidebar.caption(f"Profiles ({len(matching_profiles)}): {', '.join(matching_profiles)}")
 
 # 2. Semester Selection (Single Select)
 SEMESTER_MAP = {
@@ -125,6 +140,19 @@ special_filter = st.sidebar.radio(
 btn_find = st.sidebar.button("Find Students", type="primary")
 
 RETAKE_KEYWORDS = ['retake', 're-take', 'improvement', 'special', 'make-up', 'makeup', 'supplementary', 'short']
+
+_YR_SEM_PAT = re.compile(r'(\d+)(?:st|nd|rd|th)\s+year\s+(\d+)(?:st|nd|rd|th)', re.IGNORECASE)
+_ORD_SEM_PAT = re.compile(r'(\d+)(?:st|nd|rd|th)\s+semester', re.IGNORECASE)
+
+def _exam_matches_sem(ename: str, target_sem: int) -> bool:
+    """Keep Stage 3 portal checks scoped to exams of the selected semester (or unlabeled exams)."""
+    m = _YR_SEM_PAT.search(ename)
+    if m:
+        return (int(m.group(1)) - 1) * 2 + int(m.group(2)) == target_sem
+    m2 = _ORD_SEM_PAT.search(ename)
+    if m2:
+        return int(m2.group(1)) == target_sem
+    return True
 
 
 # Execute Search
@@ -304,6 +332,8 @@ if btn_find or "pending_finder_results" in st.session_state:
                 for eid, ename in p_exams.items():
                     if str(eid) in existing_eids:
                         continue
+                    if not _exam_matches_sem(ename, selected_sem_num):
+                        continue
 
                     try:
                         if min_main_eid > 0 and int(eid) < min_main_eid:
@@ -366,7 +396,7 @@ if btn_find or "pending_finder_results" in st.session_state:
                                     profile_name=p_name,
                                     res=rec,
                                     exam_id=str(eid),
-                                    exam_name=p_exams.get(eid, ''),
+                                    exam_name=p_exams.get(str(eid), p_exams.get(eid, '')),
                                     sess_id=rec.get('sess_id', 'AUTO')
                                 )
                         except (ValueError, TypeError):
@@ -427,10 +457,11 @@ if btn_find or "pending_finder_results" in st.session_state:
                             if not selected_courses or code in selected_courses:
                                 if special_filter == "All" or (special_filter == "Special" and is_special) or (special_filter == "Normal" and not is_special):
                                     results.append({
+                                        "Campus": (profiles.get(p_name, {}).get("college") or "FEC").upper(),
+                                        "Batch": p_name,
                                         "Student Name": name,
                                         "Registration": reg_no,
                                         "Original Session": sess_id or "AUTO",
-                                        "Batch": p_name,
                                         "Subject Code": code,
                                         "Subject Name": pr.get('name', ''),
                                         "Current GP": round(float(pr.get('current_gp', 0.0)), 2),
@@ -450,10 +481,11 @@ if btn_find or "pending_finder_results" in st.session_state:
                             if not selected_courses or code in selected_courses:
                                 if special_filter == "All" or (special_filter == "Special" and is_special) or (special_filter == "Normal" and not is_special):
                                     results.append({
+                                        "Campus": (profiles.get(p_name, {}).get("college") or "FEC").upper(),
+                                        "Batch": p_name,
                                         "Student Name": name,
                                         "Registration": reg_no,
                                         "Original Session": sess_id or "AUTO",
-                                        "Batch": p_name,
                                         "Subject Code": code,
                                         "Subject Name": ic.get('name', ''),
                                         "Current GP": round(float(ic.get('current_gp', 0.0)), 2),
