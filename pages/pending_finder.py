@@ -155,10 +155,15 @@ def _exam_matches_sem(ename: str, target_sem: int) -> bool:
     return True
 
 
+_filter_sig = (selected_campus, dept, tuple(selected_batches), selected_sem_num, tuple(selected_courses), criteria_type, special_filter)
+if not btn_find and st.session_state.get("pending_finder_sig") != _filter_sig:
+    st.session_state.pop("pending_finder_results", None)
+
 # Execute Search
 if btn_find or "pending_finder_results" in st.session_state:
     if btn_find:
         st.session_state.pending_finder_results = None
+        st.session_state.pending_finder_sig = _filter_sig
 
         if not selected_sem_nums:
             st.warning("Please select at least one semester.")
