@@ -312,9 +312,11 @@ else: # Saved Profiles Mode
         campus_opts = ["All"] + avail_colleges if len(avail_colleges) > 1 else avail_colleges
         default_c_idx = campus_opts.index("FEC") if "FEC" in campus_opts else 0
         selected_campus = st.sidebar.selectbox("Campus", campus_opts, index=default_c_idx, key="app_campus_filter")
+        selected_dept = ui.render_dept_selector(selected_campus, key="app_dept_filter", include_all=True)
         filtered_profiles = db.sort_profile_names(
             k for k in profiles.keys()
-            if selected_campus == "All" or (profiles[k].get("college") or "FEC").upper() == selected_campus
+            if (selected_campus == "All" or (profiles[k].get("college") or "FEC").upper() == selected_campus)
+            and (selected_dept == "All" or db.get_dept_from_profile(k).upper() == selected_dept.upper())
         )
         p_selected = st.sidebar.selectbox("Select Profile", filtered_profiles or db.sort_profile_names(profiles.keys()), key="app_profile_select")
         profile_data = profiles[p_selected]

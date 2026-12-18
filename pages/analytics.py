@@ -102,9 +102,11 @@ avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.v
 campus_opts = ["All"] + avail_colleges if len(avail_colleges) > 1 else avail_colleges
 default_c_idx = campus_opts.index("FEC") if "FEC" in campus_opts else 0
 selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts, index=default_c_idx)
+selected_dept = ui.render_dept_selector(selected_campus, key="analytics_dept_filter", include_all=True)
 sorted_profiles = db.sort_profile_names(
     k for k, v in profiles.items()
-    if selected_campus == "All" or (v.get("college") or "FEC").upper() == selected_campus
+    if (selected_campus == "All" or (v.get("college") or "FEC").upper() == selected_campus)
+    and (selected_dept == "All" or db.get_dept_from_profile(k).upper() == selected_dept.upper())
 )
 if not sorted_profiles:
   sorted_profiles = db.sort_profile_names(profiles.keys())

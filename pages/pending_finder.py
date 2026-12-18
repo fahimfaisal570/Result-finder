@@ -31,7 +31,7 @@ st.sidebar.header("Filter Criteria")
 avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.values()})
 campus_opts = (["FEC"] if "FEC" in avail_colleges else []) + [c for c in avail_colleges if c != "FEC"] + (["All Campuses"] if len(avail_colleges) > 1 else [])
 selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts or ["FEC"])
-dept = st.sidebar.selectbox("Select Department:", ["CSE", "EEE", "Civil"])
+dept = ui.render_dept_selector(selected_campus, key="pf_dept_filter", include_all=False)
 
 # Find matching profiles for campus + department
 matching_profiles = db.sort_profile_names([

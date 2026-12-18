@@ -397,3 +397,21 @@ def render_pattern_search_input(key_prefix: str) -> tuple[str, int, bool]:
 
     token = f"{clean}@mod10" if mod10 else clean
     return token, cnt, True
+
+
+def render_dept_selector(selected_campus: str, key: str, include_all: bool = False) -> str:
+    """Responsive sidebar department segmented control; blacks out EEE/Civil for non-FEC campuses."""
+    dept_opts = (["All"] if include_all else []) + ["CSE", "EEE", "Civil"]
+    default_val = "All" if include_all else "CSE"
+    is_non_fec = str(selected_campus).strip().upper() not in ("FEC", "ALL", "ALL CAMPUSES")
+    if key not in st.session_state:
+        st.session_state[key] = default_val
+    if is_non_fec:
+        st.session_state[key] = "CSE"
+        nth_start = 3 if include_all else 2
+        st.markdown(
+            f"<style>[data-testid='stSidebar'] .st-key-{key} button:nth-of-type(n+{nth_start}){{opacity:0.22!important;pointer-events:none!important;background:#0e1117!important;}}</style>",
+            unsafe_allow_html=True,
+        )
+    selected = st.sidebar.segmented_control("Department", dept_opts, key=key) or default_val
+    return "CSE" if is_non_fec else selected
