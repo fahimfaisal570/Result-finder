@@ -523,21 +523,114 @@ if btn_find or "pending_finder_results" in st.session_state:
 
         st.divider()
 
-        # Download & Table view
-        col_hdr, col_dl = st.columns([3, 1])
-        col_hdr.subheader(f"Found {len(df_results)} Record(s)")
+        # Quick Search & Download Header
+        col_search, col_dl = st.columns([3, 1])
+        quick_q = col_search.text_input(
+            "Quick Search (Name, Reg No, Subject, or Campus):",
+            placeholder="e.g. MATH-3105, 914, MEC",
+            key="pf_quick_search"
+        ).strip().lower()
 
-        csv_data = df_results.to_csv(index=False).encode('utf-8')
+        df_view = df_results
+        if quick_q:
+            mask = (
+                df_results["Student Name"].astype(str).str.lower().str.contains(quick_q, na=False, regex=False)
+                | df_results["Registration"].astype(str).str.lower().str.contains(quick_q, na=False, regex=False)
+                | df_results["Subject Code"].astype(str).str.lower().str.contains(quick_q, na=False, regex=False)
+                | df_results["Subject Name"].astype(str).str.lower().str.contains(quick_q, na=False, regex=False)
+                | df_results["Campus"].astype(str).str.lower().str.contains(quick_q, na=False, regex=False)
+                | df_results["Batch"].astype(str).str.lower().str.contains(quick_q, na=False, regex=False)
+            )
+            df_view = df_results[mask]
+
+        csv_data = df_view.to_csv(index=False).encode('utf-8')
+        col_dl.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
         col_dl.download_button(
-            label="📥 Download CSV Report",
+            label="Download CSV",
             data=csv_data,
             file_name=f"{dept}_pending_retakes_report.csv",
             mime="text/csv",
-            type="primary"
+            type="primary",
+            width="stretch"
         )
 
-        st.dataframe(
-            df_results,
-            width="stretch",
-            hide_index=True
-        )
+        if df_view.empty:
+            st.info("No records match your quick search.")
+        else:
+            tab_stu, tab_course, tab_full = st.tabs([
+                f"By Student ({df_view['Registration'].nunique()})",
+                f"By Course ({df_view['Subject Code'].nunique()})",
+                f"Full Table ({len(df_view)})"
+            ])
+
+            with tab_stu:
+                # ponytail: single groupby pass over df_view; avoids per-student subqueries
+                stu_rows = []
+                for (campus, batch, sname, reg), grp in df_view.groupby(["Campus", "Batch", "Student Name", "Registration"], sort=False):
+                    retake_codes = sorted(grp[grp["Type"].str.contains("Retake")]["Subject Code"].unique())
+                    impr_codes = sorted(grp[grp["Type"].str.contains("Improvement")]["Subject Code"].unique())
+                    stu_rows.append({
+                        "Campus": campus,
+                        "Batch": batch,
+                        "Student Name": sname,
+                        "Registration": reg,
+                        "Retakes": len(retake_codes),
+                        "Retake Courses": ", ".join(retake_codes) or "—",
+                        "Improvements": len(impr_codes),
+                        "Improvement Courses": ", ".join(impr_codes) or "—",
+                        "Lowest GP": round(float(grp["Current GP"].min()), 2),
+                    })
+                df_stu = pd.DataFrame(stu_rows).sort_values(
+                    by=["Retakes", "Improvements", "Registration"],
+                    ascending=[False, False, True]
+                )
+                st.dataframe(
+                    df_stu,
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Registration": st.column_config.NumberColumn("Registration", format="%d"),
+                        "Lowest GP": st.column_config.ProgressColumn("Lowest GP", min_value=0.0, max_value=4.0, format="%.2f"),
+                    }
+                )
+
+            with tab_course:
+                course_rows = []
+                for (code, subj_name), grp in df_view.groupby(["Subject Code", "Subject Name"], sort=False):
+                    r_cnt = int(grp["Type"].str.contains("Retake").sum())
+                    i_cnt = int(grp["Type"].str.contains("Improvement").sum())
+                    course_rows.append({
+                        "Subject Code": code,
+                        "Subject Name": subj_name,
+                        "Retakes (Fail)": r_cnt,
+                        "Improvements": i_cnt,
+                        "Total": r_cnt + i_cnt,
+                        "Campuses": ", ".join(sorted(grp["Campus"].astype(str).unique())),
+                    })
+                df_course = pd.DataFrame(course_rows).sort_values(by=["Total", "Retakes (Fail)"], ascending=[False, False])
+                st.dataframe(df_course, width="stretch", hide_index=True)
+
+                course_opts = [f"{r['Subject Code']} — {r['Subject Name']} ({r['Total']})" for _, r in df_course.iterrows()]
+                sel_course_lbl = st.selectbox("Inspect Course Roster:", options=course_opts, key="pf_inspect_course")
+                sel_code = sel_course_lbl.split(" — ", 1)[0]
+                df_roster = df_view[df_view["Subject Code"] == sel_code].sort_values(by=["Current GP", "Campus", "Registration"])
+                st.dataframe(
+                    df_roster[["Campus", "Batch", "Student Name", "Registration", "Type", "Current GP", "Special Retake?"]],
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Registration": st.column_config.NumberColumn("Registration", format="%d"),
+                        "Current GP": st.column_config.ProgressColumn("Current GP", min_value=0.0, max_value=4.0, format="%.2f"),
+                    }
+                )
+
+            with tab_full:
+                st.dataframe(
+                    df_view,
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Registration": st.column_config.NumberColumn("Registration", format="%d"),
+                        "Current GP": st.column_config.ProgressColumn("Current GP", min_value=0.0, max_value=4.0, format="%.2f"),
+                    }
+                )
