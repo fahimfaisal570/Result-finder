@@ -1326,7 +1326,7 @@ def get_subject_data_for_exam(profile_name: str, exam_id: str, exclude_retakes: 
     """
     with get_connection() as conn:
         cur = conn.execute("""
-            SELECT sg.reg_no, s.name, sg.subject_code, sg.subject_name,
+            SELECT sg.reg_no, sg.sess_id, s.name, sg.subject_code, sg.subject_name,
                    sg.grade_point as gp, sg.credit_hours
             FROM subject_grades sg
             JOIN students s ON sg.profile_name = s.profile_name
@@ -3322,7 +3322,109 @@ _bootstrap()
 
 
 
-def get_performance_archetypes(df_pivot, df_main, promo_target=None, is_even_sem=False, is_first_sem=False, promo_yr=None):
+# ---------------------------------------------------------------------------
+# Unified All-Campus Analytics Helpers
+# ---------------------------------------------------------------------------
+
+def make_unified_student_key(college: str, sess_id: str, reg_no) -> str:
+    """Collision-proof composite key for cross-campus/readd student rows."""
+    return f"{str(college or 'FEC').strip().upper()}:{str(sess_id or 'AUTO').strip()}:{reg_no}"
+
+
+def resolve_dept_multi_state(
+    raw_selection: list[str] | None,
+    prev_all: bool,
+    prev_dept: str,
+    selected_campus: str = "FEC",
+) -> tuple[bool, str]:
+    """
+    Pure state machine for analytics Department multi-select segmented_control.
+    `All` acts as an independent toggle; CSE/EEE/Civil behave as a radio group.
+    When `All` is ON or campus is non-FEC, EEE/Civil are clamped to CSE.
+    """
+    opts = ("CSE", "EEE", "Civil")
+    sel = [str(x) for x in (raw_selection or [])]
+    all_on = "All" in sel
+    depts_now = [x for x in sel if x in opts]
+    is_non_fec = str(selected_campus).strip().upper() not in ("FEC", "ALL", "ALL CAMPUSES")
+
+    if all_on or is_non_fec:
+        return all_on, "CSE"
+
+    if not depts_now:
+        chosen = prev_dept if prev_dept in opts else "CSE"
+    elif len(depts_now) == 1:
+        chosen = depts_now[0]
+    else:
+        # Newly clicked dept wins over previously active dept
+        new_ones = [d for d in depts_now if d != prev_dept]
+        chosen = new_ones[-1] if new_ones else depts_now[-1]
+    return False, chosen
+
+
+def group_profiles_by_batch(profiles: dict, dept: str = "CSE") -> dict[int, list[str]]:
+    """Group all campus profiles for a department by extracted batch number."""
+    groups: dict[int, list[str]] = defaultdict(list)
+    target = str(dept).strip().upper()
+    for pname in sort_profile_names(profiles.keys()):
+        if get_dept_from_profile(pname).upper() != target:
+            continue
+        b_num = _extract_batch_number(pname)
+        if b_num is not None:
+            groups[b_num].append(pname)
+    return dict(groups)
+
+
+def merge_unified_exams(exams_by_profile: dict[str, list[dict]]) -> list[dict]:
+    """Aggregate exams across multiple campus profiles keyed by exam_id (DESC)."""
+    merged: dict[str, dict] = {}
+    for exams in exams_by_profile.values():
+        for ex in exams:
+            eid = str(ex.get("exam_id", ""))
+            if not eid:
+                continue
+            scount = int(ex.get("student_count") or 0)
+            ts = ex.get("scanned_at") or 0
+            ename = ex.get("exam_name") or ""
+            if eid not in merged:
+                merged[eid] = {
+                    "exam_id": eid,
+                    "exam_name": ename,
+                    "scanned_at": ts,
+                    "student_count": scount,
+                }
+            else:
+                merged[eid]["student_count"] += scount
+                if ts > (merged[eid]["scanned_at"] or 0):
+                    merged[eid]["scanned_at"] = ts
+                if not merged[eid]["exam_name"] and ename:
+                    merged[eid]["exam_name"] = ename
+
+    def _sort_key(e):
+        try:
+            return int(e["exam_id"])
+        except (ValueError, TypeError):
+            return 0
+
+    return sorted(merged.values(), key=_sort_key, reverse=True)
+
+
+def filter_unified_cohort_subjects(rows: list[dict], key_col: str = "student_key") -> list[dict]:
+    """Apply the 15% cohort retake filter AFTER merging campuses so small campuses aren't dropped."""
+    if not rows:
+        return rows
+    total_stus = len({r.get(key_col) for r in rows})
+    if total_stus < 5:
+        return rows
+    sub_counts: dict[str, set] = defaultdict(set)
+    for r in rows:
+        sub_counts[r["subject_code"]].add(r.get(key_col))
+    min_th = max(2, int(total_stus * 0.15))
+    cohort_subs = {code for code, stus in sub_counts.items() if len(stus) >= min_th}
+    return [r for r in rows if r["subject_code"] in cohort_subs]
+
+
+def get_performance_archetypes(df_pivot, df_main, promo_target=None, is_even_sem=False, is_first_sem=False, promo_yr=None, id_col="reg_no"):
     """
     Identifies academic personas based on State (current), Pattern (variance), and Trend (trajectory).
     Categorizes students using astronomical/space-inspired terminology:
@@ -3346,8 +3448,9 @@ def get_performance_archetypes(df_pivot, df_main, promo_target=None, is_even_sem
     features = pd.DataFrame(index=data.index)
     features['std_gp'] = data.std(axis=1).fillna(0)
     
-    features = features.merge(df_main[['reg_no','gpa','cgpa']], left_index=True, right_on='reg_no', how='left')
-    features.set_index('reg_no', inplace=True)
+    merge_cols = [id_col, 'gpa', 'cgpa'] if id_col in df_main.columns else ['reg_no', 'gpa', 'cgpa']
+    features = features.merge(df_main[merge_cols], left_index=True, right_on=id_col, how='left')
+    features.set_index(id_col, inplace=True)
     features['momentum'] = features['gpa'] - features['cgpa'] if not is_first_sem else 0.0
     
     # Calculate cohort stats for dynamic topper threshold
@@ -3421,7 +3524,7 @@ def get_performance_archetypes(df_pivot, df_main, promo_target=None, is_even_sem
     return features[['Archetype', 'Detailed_Status', 'std_gp', 'Target_GPA']]
 
 
-def get_strategic_insights(df_main, df_sub, df_pivot, archetypes, is_first_sem=False):
+def get_strategic_insights(df_main, df_sub, df_pivot, archetypes, is_first_sem=False, id_col="reg_no"):
     """
     Generates high-level leadership insights for the Department Head.
     """
@@ -3458,10 +3561,14 @@ def get_strategic_insights(df_main, df_sub, df_pivot, archetypes, is_first_sem=F
         insights['math_fail_count'] = ((archetypes['Detailed_Status'] == "Grounded Orbits") & (archetypes['Target_GPA'] > 4.00)).sum()
         insights['failed_count'] = ((archetypes['Detailed_Status'] == "Grounded Orbits") & (archetypes['Target_GPA'] <= 4.00)).sum()
         
-        arc_with_info = archetypes.merge(df_main[['reg_no','name','sess_id']], left_index=True, right_on='reg_no', how='left').set_index('reg_no')
+        info_cols = [id_col, 'name', 'sess_id'] if id_col == 'reg_no' else [id_col, 'reg_no', 'name', 'sess_id']
+        arc_with_info = archetypes.merge(df_main[info_cols], left_index=True, right_on=id_col, how='left').set_index(id_col)
         def _student_list(mask_series):
-            regs = archetypes[mask_series].index.tolist()
-            rows = arc_with_info.loc[arc_with_info.index.isin(regs), ['name','Target_GPA','sess_id']].reset_index()
+            keys = archetypes[mask_series].index.tolist()
+            cols = ['name', 'Target_GPA', 'sess_id'] if id_col == 'reg_no' else ['reg_no', 'name', 'Target_GPA', 'sess_id']
+            rows = arc_with_info.loc[arc_with_info.index.isin(keys), cols].reset_index()
+            if id_col == 'reg_no':
+                return [(r[id_col], r['name'], r['Target_GPA'], r['sess_id']) for _, r in rows.iterrows()]
             return [(r['reg_no'], r['name'], r['Target_GPA'], r['sess_id']) for _, r in rows.iterrows()]
             
         insights['readd_students'] = _student_list((archetypes['Detailed_Status'] == "Grounded Orbits") & (archetypes['Target_GPA'] > 4.00))

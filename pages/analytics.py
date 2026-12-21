@@ -45,9 +45,64 @@ def load_batch_max_semester(profile_name):
   val = db.get_batch_max_semester(profile_name)
   return val if val > 0 else None
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=60)
 def load_longitudinal(profile_name, max_semester):
   return db.get_longitudinal_data(profile_name, max_semester)
+
+# ponytail: per-profile cached loop (<=5 campuses, ttl=60 for live edits);
+# switch to single SQL IN query if Streamlit Cloud latency >500ms.
+@st.cache_data(ttl=60)
+def load_unified_exams(profile_names: tuple):
+  return db.merge_unified_exams({p: db.get_exams_for_profile(p) for p in profile_names})
+
+@st.cache_data(ttl=60)
+def load_unified_base_df(profile_names: tuple, profile_colleges: tuple, exam_id: str):
+  rows = []
+  for pname, col in zip(profile_names, profile_colleges):
+    for r in db.get_student_data_for_exam(pname, exam_id):
+      r = dict(r)
+      r["campus"] = col
+      r["profile_name"] = pname
+      r["student_key"] = db.make_unified_student_key(col, r.get("sess_id", "AUTO"), r["reg_no"])
+      r["display_label"] = f"{r['name']} ({col} · {r['reg_no']})"
+      rows.append(r)
+  return pd.DataFrame(rows)
+
+@st.cache_data(ttl=60)
+def load_unified_subject_df(profile_names: tuple, profile_colleges: tuple, exam_id: str):
+  rows = []
+  for pname, col in zip(profile_names, profile_colleges):
+    for r in db.get_subject_data_for_exam(pname, exam_id, exclude_retakes=False):
+      r = dict(r)
+      r["campus"] = col
+      r["profile_name"] = pname
+      r["student_key"] = db.make_unified_student_key(col, r.get("sess_id", "AUTO"), r["reg_no"])
+      rows.append(r)
+  return pd.DataFrame(db.filter_unified_cohort_subjects(rows, key_col="student_key"))
+
+@st.cache_data(ttl=60)
+def load_unified_max_semester(profile_names: tuple):
+  vals = [db.get_batch_max_semester(p) for p in profile_names]
+  mx = max(vals) if vals else 0
+  return mx if mx > 0 else None
+
+@st.cache_data(ttl=60)
+def load_unified_longitudinal(profile_names: tuple, profile_colleges: tuple, max_semester):
+  out = []
+  for pname, col in zip(profile_names, profile_colleges):
+    raw = db.get_longitudinal_data(pname, max_semester) or {}
+    for reg, entries in raw.items():
+      skey = db.make_unified_student_key(col, "BATCH", reg)
+      for entry in entries:
+        out.append({
+          **entry,
+          "reg_no": reg,
+          "campus": col,
+          "profile_name": pname,
+          "student_key": skey,
+          "display_label": f"{entry.get('name', 'Unknown')} ({col} · {reg})",
+        })
+  return pd.DataFrame(out) if out else None
 
 def get_promotion_rules(exam_label):
   promo_target = None
@@ -101,21 +156,105 @@ st.sidebar.header("Slice & Dice (OLAP)")
 avail_colleges = sorted({(p.get("college") or "FEC").upper() for p in profiles.values()})
 campus_opts = ["All"] + avail_colleges if len(avail_colleges) > 1 else avail_colleges
 default_c_idx = campus_opts.index("FEC") if "FEC" in campus_opts else 0
-selected_campus = st.sidebar.selectbox("Select Campus:", campus_opts, index=default_c_idx)
-selected_dept = ui.render_dept_selector(selected_campus, key="analytics_dept_filter", include_all=True)
-sorted_profiles = db.sort_profile_names(
-    k for k, v in profiles.items()
-    if (selected_campus == "All" or (v.get("college") or "FEC").upper() == selected_campus)
-    and (selected_dept == "All" or db.get_dept_from_profile(k).upper() == selected_dept.upper())
+_prev_campus_val = st.session_state.get("analytics_campus_sel", campus_opts[default_c_idx])
+if _prev_campus_val not in campus_opts:
+  _prev_campus_val = campus_opts[default_c_idx]
+  st.session_state["analytics_campus_sel"] = _prev_campus_val
+
+# Initialize Department multi-select state (All = toggle, CSE/EEE/Civil = radio)
+if "analytics_all_mode" not in st.session_state:
+  st.session_state["analytics_all_mode"] = False
+if "analytics_dept_val" not in st.session_state:
+  st.session_state["analytics_dept_val"] = "CSE"
+if "analytics_dept_multi" not in st.session_state:
+  st.session_state["analytics_dept_multi"] = ["CSE"]
+
+def _on_analytics_dept_change():
+  new_all, new_dept = db.resolve_dept_multi_state(
+    st.session_state.get("analytics_dept_multi"),
+    prev_all=st.session_state.get("analytics_all_mode", False),
+    prev_dept=st.session_state.get("analytics_dept_val", "CSE"),
+    selected_campus=st.session_state.get("analytics_campus_sel", "FEC"),
+  )
+  st.session_state["analytics_all_mode"] = new_all
+  st.session_state["analytics_dept_val"] = new_dept
+  st.session_state["analytics_dept_multi"] = (["All", new_dept] if new_all else [new_dept])
+
+selected_campus = st.sidebar.selectbox(
+  "Select Campus:",
+  campus_opts,
+  index=campus_opts.index(_prev_campus_val),
+  key="analytics_campus_sel",
+  disabled=bool(st.session_state.get("analytics_all_mode", False)),
 )
-if not sorted_profiles:
-  sorted_profiles = db.sort_profile_names(profiles.keys())
-profile_name = st.sidebar.selectbox("Select Batch:", sorted_profiles)
-_active_col_abbr = (profiles.get(profile_name, {}).get("college") or "FEC").upper()
-_active_col_full = db.resolve_college_full_name(_active_col_abbr)
-_analytics_campus_banner.caption(f"Campus: **{_active_col_full} ({_active_col_abbr})**")
-exams = load_exams(profile_name)
-_is_provisional = profiles.get(profile_name, {}).get('is_provisional', False)
+
+# Enforce non-FEC clamp before rendering segmented_control
+_is_non_fec_sel = str(selected_campus).strip().upper() not in ("FEC", "ALL", "ALL CAMPUSES")
+if _is_non_fec_sel and st.session_state.get("analytics_dept_val") != "CSE":
+  st.session_state["analytics_dept_val"] = "CSE"
+  st.session_state["analytics_dept_multi"] = (["All", "CSE"] if st.session_state.get("analytics_all_mode") else ["CSE"])
+
+_blackout_eee_civil = bool(st.session_state.get("analytics_all_mode", False)) or _is_non_fec_sel
+if _blackout_eee_civil:
+  st.markdown(
+    "<style>[data-testid='stSidebar'] .st-key-analytics_dept_multi button:nth-of-type(n+3){opacity:0.22!important;pointer-events:none!important;background:#0e1117!important;}</style>",
+    unsafe_allow_html=True,
+  )
+
+st.sidebar.segmented_control(
+  "Department",
+  ["All", "CSE", "EEE", "Civil"],
+  selection_mode="multi",
+  key="analytics_dept_multi",
+  on_change=_on_analytics_dept_change,
+)
+
+is_unified_mode = bool(st.session_state.get("analytics_all_mode", False))
+selected_dept = "CSE" if is_unified_mode else st.session_state.get("analytics_dept_val", "CSE")
+_id_col = "student_key" if is_unified_mode else "reg_no"
+_unified_batch_num = None
+
+if is_unified_mode:
+  _cse_batch_groups = db.group_profiles_by_batch(profiles, dept="CSE")
+  if not _cse_batch_groups:
+    st.warning("No CSE batches found for unified all-campus analytics.")
+    st.stop()
+  _u_batch_nums = sorted(_cse_batch_groups.keys())
+  _u_batch_key = "analytics_unified_batch_sel"
+  if _u_batch_key in st.session_state and st.session_state[_u_batch_key] not in _u_batch_nums:
+    st.session_state[_u_batch_key] = _u_batch_nums[-1]
+  _unified_batch_num = st.sidebar.selectbox(
+    "Select Batch:",
+    _u_batch_nums,
+    index=len(_u_batch_nums) - 1,
+    format_func=lambda b: f"CSE {b:02d} ({len(_cse_batch_groups[b])} campus{'es' if len(_cse_batch_groups[b]) != 1 else ''})",
+    key=_u_batch_key,
+  )
+  active_profiles = db.sort_profile_names(_cse_batch_groups[_unified_batch_num])
+  active_profiles_t = tuple(active_profiles)
+  active_colleges_t = tuple((profiles.get(p, {}).get("college") or "FEC").upper() for p in active_profiles)
+  profile_name = active_profiles[0]
+  scope_key = f"ALL_{selected_dept}_{_unified_batch_num:02d}"
+  exams = load_unified_exams(active_profiles_t)
+  _is_provisional = all(profiles.get(p, {}).get("is_provisional", False) for p in active_profiles)
+else:
+  sorted_profiles = db.sort_profile_names(
+      k for k, v in profiles.items()
+      if (selected_campus == "All" or (v.get("college") or "FEC").upper() == selected_campus)
+      and db.get_dept_from_profile(k).upper() == selected_dept.upper()
+  )
+  if not sorted_profiles:
+    sorted_profiles = db.sort_profile_names(profiles.keys())
+  profile_name = st.sidebar.selectbox("Select Batch:", sorted_profiles)
+  active_profiles = [profile_name]
+  active_profiles_t = (profile_name,)
+  active_colleges_t = ((profiles.get(profile_name, {}).get("college") or "FEC").upper(),)
+  scope_key = profile_name
+  _active_col_abbr = active_colleges_t[0]
+  _active_col_full = db.resolve_college_full_name(_active_col_abbr)
+  _analytics_campus_banner.caption(f"Campus: **{_active_col_full} ({_active_col_abbr})**")
+  exams = load_exams(profile_name)
+  _is_provisional = profiles.get(profile_name, {}).get('is_provisional', False)
 
 if not exams and not _is_provisional:
   st.warning("No exam data found for this batch. Ingest a semester first.")
@@ -129,8 +268,15 @@ if not exams and _is_provisional:
   )
   
   # --- Student Roster ---
-  p_data = profiles.get(profile_name, {})
-  roster = [{"Reg No": r[0], "Session": r[1], "Name": r[2]} for r in p_data.get("regs", [])]
+  if is_unified_mode:
+    roster = [
+      {"Campus": (profiles.get(p, {}).get("college") or "FEC").upper(), "Reg No": r[0], "Session": r[1], "Name": r[2]}
+      for p in active_profiles
+      for r in profiles.get(p, {}).get("regs", [])
+    ]
+  else:
+    p_data = profiles.get(profile_name, {})
+    roster = [{"Reg No": r[0], "Session": r[1], "Name": r[2]} for r in p_data.get("regs", [])]
   if roster:
     with st.expander(f"📋 Student Roster ({len(roster)} students)", expanded=False):
       st.dataframe(pd.DataFrame(roster), hide_index=True, width="stretch")
@@ -157,35 +303,57 @@ with st.sidebar.expander("Exam Management", expanded=False):
   scanned_at = selected_exam.get('scanned_at')
   scan_time = time.strftime('%Y-%m-%d %H:%M', time.localtime(scanned_at)) if scanned_at else "Unknown"
   st.markdown(f"**Exam ID:** `{exam_id}`")
-  st.markdown(f"**Students ingested:** {selected_exam.get('student_count','?')}")
-  st.markdown(f"**Last scanned:** {scan_time}")
-
-  st.markdown("---")
-  st.markdown("**⚠️ Danger Zone**")
-  confirm_delete = st.checkbox("Confirm — I want to delete this exam scan", key=f"del_confirm_{exam_id}")
-  if st.button("Delete This Exam Scan", type="primary", disabled=not confirm_delete):
-    db.delete_exam(profile_name, exam_id)
-    st.cache_data.clear()
-    st.success(f"Exam `{exam_id}` deleted. Student roster preserved.")
-    st.rerun()
+  if is_unified_mode:
+    st.markdown(f"**Campuses in batch:** {len(active_profiles)}")
+    st.markdown(f"**Last scanned:** {scan_time}")
+    st.caption("Switch to an individual campus to delete an exam scan.")
+  else:
+    st.markdown(f"**Students ingested:** {selected_exam.get('student_count','?')}")
+    st.markdown(f"**Last scanned:** {scan_time}")
+    st.markdown("---")
+    st.markdown("**Danger Zone**")
+    confirm_delete = st.checkbox("Confirm — I want to delete this exam scan", key=f"del_confirm_{exam_id}")
+    if st.button("Delete This Exam Scan", type="primary", disabled=not confirm_delete):
+      db.delete_exam(profile_name, exam_id)
+      st.cache_data.clear()
+      st.success(f"Exam `{exam_id}` deleted. Student roster preserved.")
+      st.rerun()
 
 # ---------------------------------------------------------------------------
 # Load data scoped to selected exam
 # ---------------------------------------------------------------------------
-df_raw   = load_base_df(profile_name, exam_id)
-df_sub_raw = load_subject_df(profile_name, exam_id)
-
-max_semester = load_batch_max_semester(profile_name)
-
-_longitudinal_raw = load_longitudinal(profile_name, max_semester)
-if _longitudinal_raw:
-  df_longitudinal = pd.DataFrame([
-    {**entry,'reg_no': reg}
-    for reg, entries in _longitudinal_raw.items()
-    for entry in entries
-  ])
+if is_unified_mode:
+  df_raw = load_unified_base_df(active_profiles_t, active_colleges_t, exam_id)
+  df_sub_raw = load_unified_subject_df(active_profiles_t, active_colleges_t, exam_id)
+  max_semester = load_unified_max_semester(active_profiles_t)
+  df_longitudinal = load_unified_longitudinal(active_profiles_t, active_colleges_t, max_semester)
+  if not df_raw.empty:
+    _col_counts = df_raw.groupby("campus")["student_key"].nunique()
+    _present_cols = set(_col_counts.index)
+    _ordered_parts = [f"{c} ({int(_col_counts[c])})" for c in sorted(_present_cols)]
+    _analytics_campus_banner.caption(
+      f"Scope: **Unified All-Campus CSE {_unified_batch_num:02d}** — "
+      + " · ".join(_ordered_parts)
+      + f" | **{len(df_raw)} students**"
+    )
+    _missing_cols = [c for c in sorted(set(active_colleges_t)) if c not in _present_cols]
+    if _missing_cols:
+      st.caption(f"Missing results for this exam: {', '.join(_missing_cols)}")
+  else:
+    _analytics_campus_banner.caption(f"Scope: **Unified All-Campus CSE {_unified_batch_num:02d}** — No results for this exam")
 else:
-  df_longitudinal = None
+  df_raw   = load_base_df(profile_name, exam_id)
+  df_sub_raw = load_subject_df(profile_name, exam_id)
+  max_semester = load_batch_max_semester(profile_name)
+  _longitudinal_raw = load_longitudinal(profile_name, max_semester)
+  if _longitudinal_raw:
+    df_longitudinal = pd.DataFrame([
+      {**entry,'reg_no': reg}
+      for reg, entries in _longitudinal_raw.items()
+      for entry in entries
+    ])
+  else:
+    df_longitudinal = None
 
 if df_raw.empty:
   st.info("No exam results found for this semester. Try selecting a different exam or rescanning.")
@@ -197,11 +365,16 @@ try:
   if os.path.exists(notify_file):
     with open(notify_file, "r") as nf:
       notif_data = json.load(nf)
-    key = f"{profile_name}_{exam_id}"
-    if key in notif_data and notif_data[key]:
-      readds = notif_data[key]
-      readd_names = ", ".join([f"{r['name']} ({r['reg_no']})" for r in readds])
-      st.caption(f"ℹ **Note:** {readd_names} joined this batch in this exam (Readmitted).")
+    _readd_labels = []
+    for _np in active_profiles:
+      _nkey = f"{_np}_{exam_id}"
+      if _nkey in notif_data and notif_data[_nkey]:
+        _ncol = (profiles.get(_np, {}).get("college") or "FEC").upper()
+        for r in notif_data[_nkey]:
+          _tag = f" [{_ncol}]" if is_unified_mode else ""
+          _readd_labels.append(f"{r['name']} ({r['reg_no']}){_tag}")
+    if _readd_labels:
+      st.caption(f"**Note:** {', '.join(_readd_labels)} joined this batch in this exam (Readmitted).")
 except Exception:
   pass
 # --------------------------------------
@@ -211,8 +384,8 @@ except Exception:
 # SIDEBAR — Slice & Dice filters
 # ---------------------------------------------------------------------------
 if not df_sub_raw.empty:
-  _tot_stus = df_raw['reg_no'].nunique() if not df_raw.empty else len(df_sub_raw['reg_no'].unique())
-  _counts = df_sub_raw.groupby('subject_code')['reg_no'].nunique()
+  _tot_stus = df_raw[_id_col].nunique() if not df_raw.empty else len(df_sub_raw[_id_col].unique())
+  _counts = df_sub_raw.groupby('subject_code')[_id_col].nunique()
   _min_th = max(2, int(_tot_stus * 0.15)) if _tot_stus >= 5 else 1
   default_cohort_subjects = sorted(_counts[_counts >= _min_th].index.tolist())
   subjects_available = sorted(df_sub_raw['subject_code'].unique().tolist())
@@ -233,32 +406,38 @@ st.sidebar.info("Analytics engine optimized for university graduation standards.
 # This is the signature of a readd student whose previous batch semesters
 # were never scanned into this profile.
 # ---------------------------------------------------------------------------
-_incomplete_students = db.get_incomplete_history_students(profile_name)
+_incomplete_students = []
+for _ip in active_profiles:
+  _icol = (profiles.get(_ip, {}).get("college") or "FEC").upper()
+  for _item in db.get_incomplete_history_students(_ip):
+    _item["source_profile"] = _ip
+    _item["campus"] = _icol
+    _incomplete_students.append(_item)
 if _incomplete_students:
   with st.expander(
-    f"⚠️ Incomplete Scan History Detected — {len(_incomplete_students)} Student(s)",
+    f"Incomplete Scan History Detected — {len(_incomplete_students)} Student(s)",
     expanded=False
   ):
     st.warning(
       "The following student(s) have fewer semester records than this batch has published. "
-      "They are likely **readd students** whose Year 1 results exist under a previous batch. "
-      "Click **Scan & Fix** to retrieve their full academic history from the portal and recalculate their CGPA accurately.",
-      icon="🔍"
+      "They are likely **readd or newly added students** whose results were not scanned into this profile yet. "
+      "Click **Scan & Fix** to retrieve their full academic history from the portal and recalculate their CGPA accurately."
     )
 
-    _p_data  = profiles.get(profile_name, {})
-    _pro_id  = _p_data.get("pro_id", "")
-
     for _s in _incomplete_students:
+      _src_prof = _s["source_profile"]
+      _p_data = profiles.get(_src_prof, {})
+      _pro_id = _p_data.get("pro_id", "")
       _col1, _col2 = st.columns([4, 1])
+      _campus_tag = f" `[{_s['campus']}]`" if is_unified_mode else ""
       _col1.markdown(
-        f"**{_s['name']}** &nbsp; `{_s['reg_no']}` &nbsp;|&nbsp; "
+        f"**{_s['name']}** &nbsp; `{_s['reg_no']}`{_campus_tag} &nbsp;|&nbsp; "
         f"Found **{_s['student_exam_count']}** / **{_s['profile_exam_count']}** semester(s)"
       )
-      _fix_key = f"fix_{profile_name}_{_s['reg_no']}"
+      _fix_key = f"fix_{_src_prof}_{_s['reg_no']}_{_s.get('sess_id', 'AUTO')}"
       if _col2.button("Scan & Fix", key=_fix_key, type="primary"):
 
-        st.info(f"🔍 Scanning full academic history for **{_s['name']}** ({_s['reg_no']})…")
+        st.info(f"Scanning full academic history for **{_s['name']}** ({_s['reg_no']})…")
 
         # Fetch portal session list and full exam catalogue for this program
         with st.spinner("Fetching portal data…"):
@@ -293,7 +472,7 @@ if _incomplete_students:
             st.warning("No results found. Portal may be busy. Try again later.")
           else:
             _saved = db.save_cross_batch_history(
-              profile_name=profile_name,
+              profile_name=_src_prof,
               reg_no=_s['reg_no'],
               scanned_history=_history,
               exam_name_map=_all_exams
@@ -320,36 +499,36 @@ is_first_sem = (df_main['cgpa'].sum() == 0) or \
         (df_main['gpa'].equals(df_main['cgpa'])) or \
         ("1st Yr 1st Sem" in selected_label)
 
-def get_clean_subject_pivot(df_sub, mode="standardized", show_code=False, hide_rare_retakes=True):
+def get_clean_subject_pivot(df_sub, mode="standardized", show_code=False, hide_rare_retakes=True, index_col="reg_no"):
     if df_sub.empty:
         return pd.DataFrame(), []
         
-    total_students = df_sub['reg_no'].nunique()
+    total_students = df_sub[index_col].nunique()
     if total_students == 0:
         return pd.DataFrame(), []
         
-    counts = df_sub.groupby('subject_code')['reg_no'].nunique()
+    counts = df_sub.groupby('subject_code')[index_col].nunique()
     
     min_cohort_threshold = max(2, int(total_students * 0.15)) if total_students >= 5 else 1
     retake_subs = counts[counts < min_cohort_threshold].index.tolist()
     
     if mode == "full_raw":
-        return df_sub.pivot_table(index='reg_no', columns='subject_code', values='gp', aggfunc='first'), retake_subs
+        return df_sub.pivot_table(index=index_col, columns='subject_code', values='gp', aggfunc='first'), retake_subs
 
     df_clean = df_sub[~df_sub['subject_code'].isin(retake_subs)] if hide_rare_retakes else df_sub
     
     if mode == "raw_cohort":
         if df_clean.empty:
             return pd.DataFrame(), retake_subs
-        return df_clean.pivot_table(index='reg_no', columns='subject_code', values='gp', aggfunc='first'), retake_subs
+        return df_clean.pivot_table(index=index_col, columns='subject_code', values='gp', aggfunc='first'), retake_subs
 
-    clean_counts = df_clean.groupby('subject_code')['reg_no'].nunique()
+    clean_counts = df_clean.groupby('subject_code')[index_col].nunique()
     core_subs = clean_counts[clean_counts >= max(2, int(total_students * 0.6))].index.tolist()
     elec_subs = clean_counts[clean_counts < max(2, int(total_students * 0.6))].index.tolist()
     
     records = []
-    for reg, grp in df_clean.groupby('reg_no'):
-        row = {'reg_no': reg}
+    for key_val, grp in df_clean.groupby(index_col):
+        row = {index_col: key_val}
         for cs in core_subs:
             sub_row = grp[grp['subject_code'] == cs]
             row[cs] = sub_row['gp'].iloc[0] if not sub_row.empty else None
@@ -364,10 +543,10 @@ def get_clean_subject_pivot(df_sub, mode="standardized", show_code=False, hide_r
         
     df_out = pd.DataFrame(records)
     if not df_out.empty:
-        df_out = df_out.set_index('reg_no')
+        df_out = df_out.set_index(index_col)
     return df_out, retake_subs
 
-df_pivot, _retake_subs_detected = get_clean_subject_pivot(df_sub, mode="raw_cohort", hide_rare_retakes=True)
+df_pivot, _retake_subs_detected = get_clean_subject_pivot(df_sub, mode="raw_cohort", hide_rare_retakes=True, index_col=_id_col)
 
 # Extract promotion conditions
 promo_target, is_even_sem, promo_yr = get_promotion_rules(selected_label)
@@ -388,11 +567,12 @@ if _pro_id_init:
   ui.pre_warm_resources(_pro_id_init)
 
 
-def _render_deep_result(result, reg, name="", sess_id="AUTO"):
+def _render_deep_result(result, reg, name="", sess_id="AUTO", src_profile=None):
   """Render the deep analysis result inline."""
+  _target_prof = src_profile or profile_name
   if result is None:
-    cache_key = f"{profile_name}_{reg}_{sess_id}"
-    retry_key = f"retry_{profile_name}_{exam_id}_{reg}_{sess_id}"
+    cache_key = f"{_target_prof}_{reg}_{sess_id}"
+    retry_key = f"retry_{_target_prof}_{exam_id}_{reg}_{sess_id}"
     cols_err = st.columns([0.05, 0.55, 0.4])
     with cols_err[1]:
       st.caption("⚠ Could not fetch records — portal may be busy or student not found.")
@@ -439,8 +619,8 @@ def _render_deep_result(result, reg, name="", sess_id="AUTO"):
   st.caption(f"&nbsp;&nbsp;&nbsp;&nbsp; Analyzed {result['effective_grade_count']} subjects across {result['semesters_found']} semester(s)")
 
 # Pre-calculate personas and insights for the brief and tabs
-archetypes = db.get_performance_archetypes(df_pivot, df_main, promo_target=promo_target, is_even_sem=is_even_sem, is_first_sem=is_first_sem, promo_yr=promo_yr)
-insights = db.get_strategic_insights(df_main, df_sub, df_pivot, archetypes, is_first_sem=is_first_sem)
+archetypes = db.get_performance_archetypes(df_pivot, df_main, promo_target=promo_target, is_even_sem=is_even_sem, is_first_sem=is_first_sem, promo_yr=promo_yr, id_col=_id_col)
+insights = db.get_strategic_insights(df_main, df_sub, df_pivot, archetypes, is_first_sem=is_first_sem, id_col=_id_col)
 
 if show_strategic_brief:
   
@@ -485,28 +665,34 @@ if show_strategic_brief:
       def _render_student_list(student_data):
         for reg, name, target, sess_id in student_data:
           show_target = not is_even_sem or target > 4.0
+          _src_prof = profile_name
+          _campus_tag = ""
+          if is_unified_mode and not df_main.empty:
+            _match = df_main[(df_main["reg_no"] == reg) & (df_main["sess_id"] == sess_id) & (df_main["name"] == name)]
+            if _match.empty:
+              _match = df_main[(df_main["reg_no"] == reg) & (df_main["sess_id"] == sess_id)]
+            if not _match.empty:
+              _src_prof = str(_match.iloc[0]["profile_name"])
+              _campus_tag = f" `[{_match.iloc[0]['campus']}]`"
           
           if show_target:
             target_str = f"Target: **{target:.2f}**" if target <= 4.0 else "**Impossible (>4.0)**"
-            st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;• **{name}** `{reg}` &nbsp;|&nbsp; Next Sem {target_str}")
+            st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;• **{name}** `{reg}`{_campus_tag} &nbsp;|&nbsp; Next Sem {target_str}")
           else:
-            st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;• **{name}** `{reg}`")
+            st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;• **{name}** `{reg}`{_campus_tag}")
 
           # Deep Analysis button
-          cache_key = f"{profile_name}_{reg}_{sess_id}"
-          btn_key = f"deep_{profile_name}_{exam_id}_{reg}_{sess_id}"
+          cache_key = f"{_src_prof}_{reg}_{sess_id}"
+          btn_key = f"deep_{_src_prof}_{exam_id}_{reg}_{sess_id}"
 
           if cache_key in st.session_state._deep_cache:
             cached = st.session_state._deep_cache[cache_key]
-            if cached is None:
-              _render_deep_result(None, reg, name, sess_id)
-            else:
-              _render_deep_result(cached, reg, name, sess_id)
+            _render_deep_result(cached, reg, name, sess_id, src_profile=_src_prof)
           else:
             if st.button("Deep Analysis", key=btn_key, help=f"Fetch full record for {name} and compute precise CGPA, target, and pending retakes"):
               with st.spinner(f"Scanning full academic history for {name} ({reg})… This takes 1-2 minutes."):
-                _pro_id = profiles.get(profile_name, {}).get("pro_id", "")
-                result = ui.run_deep_analysis(reg, sess_id, profile_name, _pro_id, selected_label)
+                _pro_id = profiles.get(_src_prof, {}).get("pro_id", "")
+                result = ui.run_deep_analysis(reg, sess_id, _src_prof, _pro_id, selected_label)
               st.session_state._deep_cache[cache_key] = result
               st.rerun()
 
@@ -834,7 +1020,12 @@ with tabs[1]:
   if df_longitudinal is None or df_longitudinal.empty:
     st.info("No longitudinal data available for this profile. Try scanning more semesters.")
   else:
-    dynamic_mode = st.toggle("Dynamic (Live Portal)", key="trends_dynamic_mode")
+    if is_unified_mode:
+      # ponytail: Dynamic Live Portal disabled in unified mode (~200 students * 8 exams risks rate limits)
+      dynamic_mode = False
+      st.caption("Static DB trends shown for all campuses. Switch to an individual campus to use Dynamic (Live Portal).")
+    else:
+      dynamic_mode = st.toggle("Dynamic (Live Portal)", key="trends_dynamic_mode")
 
     if dynamic_mode:
       # ── Dynamic Mode (Deep Analysis Live Fetch) ──────────────────────
@@ -1065,23 +1256,29 @@ with tabs[1]:
       median_df = df_longitudinal.groupby('semester_num')['gpa'].median().reset_index()
       median_df['name'] = 'Batch Median'
       median_df['reg_no'] = 0
+      if is_unified_mode:
+        median_df['campus'] = 'ALL'
+        median_df['student_key'] = '__MEDIAN__'
+        median_df['display_label'] = 'Batch Median'
       median_df['is_median'] = True
       
       chart_df = df_longitudinal.copy()
       chart_df['is_median'] = False
       chart_df = pd.concat([chart_df, median_df], ignore_index=True)
       
-      student_list = ["None"] + sorted(df_longitudinal['name'].unique().tolist())
-      spotlight = st.selectbox("Spotlight Student:", student_list)
+      _spot_col = 'display_label' if is_unified_mode else 'name'
+      _detail_col = 'student_key' if is_unified_mode else 'reg_no'
+      student_list = ["None"] + sorted(df_longitudinal[_spot_col].dropna().unique().tolist())
+      spotlight = st.selectbox("Spotlight Student:", student_list, key=f"trends_spot_{scope_key}_{exam_id}")
       
       def get_opacity(row):
         if row['is_median']: return 1.0
         if spotlight == "None": return 0.35
-        return 1.0 if row['name'] == spotlight else 0.05
+        return 1.0 if row[_spot_col] == spotlight else 0.05
         
       def get_color(row):
         if row['is_median']: return '#f59e0b'        # Gold for Class Median
-        return '#ef4444' if row['name'] == spotlight else '#6366f1' # Red spotlight / Indigo students
+        return '#ef4444' if row[_spot_col] == spotlight else '#6366f1' # Red spotlight / Indigo students
 
       def get_stroke_dash(row):
         return [5, 5] if row['is_median'] else [0]
@@ -1092,16 +1289,17 @@ with tabs[1]:
       chart_df['strokeWidth'] = chart_df['is_median'].apply(lambda x: 3 if x else 1.5)
 
       st.caption("**Class Median** (Gold Dashed)  ·  **Student Lines** (Indigo Solid)  ·  **Spotlight Student** (Red Solid)")
+      _traj_tooltip = (['campus', 'name', 'reg_no', 'semester_label', 'gpa'] if is_unified_mode else ['name', 'reg_no', 'semester_label', 'gpa'])
 
       traj_chart = alt.Chart(chart_df).mark_line(point=True).encode(
         x=alt.X('semester_num:O', title='Semester Index'),
         y=alt.Y('gpa:Q', title='GPA', scale=alt.Scale(domain=[1.5, 4.0], clamp=True)),
-        detail='reg_no:N',
+        detail=f'{_detail_col}:N',
         color=alt.Color('color:N', scale=None),
         opacity=alt.Opacity('opacity:Q', scale=None),
         strokeDash=alt.StrokeDash('strokeDash:N', scale=None),
         strokeWidth=alt.StrokeWidth('strokeWidth:Q', scale=None),
-        tooltip=['name','reg_no','semester_label','gpa']
+        tooltip=_traj_tooltip
       ).properties(height=400)
       
       st.altair_chart(traj_chart, width='stretch')
@@ -1112,12 +1310,17 @@ with tabs[1]:
       st.markdown("#### Student Trajectory Metrics")
       
       metrics = []
-      for reg, group in df_longitudinal.groupby('reg_no'):
+      for _grp_key, group in df_longitudinal.groupby(_detail_col):
+        _reg_val = group.iloc[0]['reg_no']
+        _campus_val = group.iloc[0]['campus'] if is_unified_mode else None
         if len(group) < 2:
-          metrics.append({
-           'reg_no': reg,'name': group.iloc[0]['name'],'peak': group['gpa'].max(),
+          row_m = {
+           'reg_no': _reg_val,'name': group.iloc[0]['name'],'peak': group['gpa'].max(),
            'valley': group['gpa'].min(),'consistency': 1.0,'trajectory':'Stable'
-          })
+          }
+          if is_unified_mode:
+            row_m = {'campus': _campus_val, **row_m}
+          metrics.append(row_m)
           continue
           
         sorted_group = group.sort_values('semester_num')
@@ -1149,11 +1352,14 @@ with tabs[1]:
           else:
             traj = "Stable"
             
-        metrics.append({
-         'reg_no': reg,'name': sorted_group.iloc[0]['name'],'peak': round(peak, 2),
+        row_m = {
+         'reg_no': _reg_val,'name': sorted_group.iloc[0]['name'],'peak': round(peak, 2),
          'valley': round(valley, 2),'consistency': round(consistency, 2),
          'trajectory': traj
-        })
+        }
+        if is_unified_mode:
+          row_m = {'campus': _campus_val, **row_m}
+        metrics.append(row_m)
         
       metrics_df = pd.DataFrame(metrics).sort_values('consistency', ascending=False)
       st.dataframe(metrics_df, hide_index=True, width='stretch')
@@ -1198,17 +1404,18 @@ with tabs[2]:
     st.markdown("#### Performance Personas (Strategic Quadrant)")
     if not df_pivot.empty:
       # Use the new compound persona logic
-      clusters = db.get_performance_archetypes(df_pivot, df_main, promo_target=promo_target, is_even_sem=is_even_sem, is_first_sem=is_first_sem, promo_yr=promo_yr)
+      clusters = db.get_performance_archetypes(df_pivot, df_main, promo_target=promo_target, is_even_sem=is_even_sem, is_first_sem=is_first_sem, promo_yr=promo_yr, id_col=_id_col)
       if clusters is not None:
-        clust_df = df_main.merge(clusters, left_on='reg_no', right_index=True)
+        clust_df = df_main.merge(clusters, left_on=_id_col, right_index=True)
         
         # Strategic Quadrant (Y: Performance, X: Momentum/Variance)
         x_col ='momentum' if not is_first_sem else'std_gp'
         x_title ='Academic Momentum' if not is_first_sem else'Subject Variance (Lower = More Consistent)'
         
         # Mobile-first locator selectbox
-        student_list = ["None"] + sorted(clust_df['name'].unique().tolist())
-        spotlight_student = st.selectbox("Spotlight Focus (Find Student)", student_list, index=0)
+        _q_spot_col = 'display_label' if is_unified_mode else 'name'
+        student_list = ["None"] + sorted(clust_df[_q_spot_col].dropna().unique().tolist())
+        spotlight_student = st.selectbox("Spotlight Focus (Find Student)", student_list, index=0, key=f"quad_spot_{scope_key}_{exam_id}")
         
         # Space-Themed Visual Color Mapping grouped by status
         color_map = {
@@ -1221,6 +1428,12 @@ with tabs[2]:
         }
  
         danger_archetypes = ["Grounded Orbits"]
+        _quad_tooltip = (['campus'] if is_unified_mode else []) + [
+          'name', alt.Tooltip('reg_no:N', title='Reg No'), 'Archetype',
+          alt.Tooltip('gpa:Q', format='.2f', title='Current GPA'),
+          alt.Tooltip('cgpa:Q', format='.2f', title='Historical Average'),
+          alt.Tooltip(f'{x_col}:Q', format='.2f', title=x_title),
+        ]
         
         base_scatter = alt.Chart(clust_df).mark_circle(size=130).encode(
           x=alt.X(f'{x_col}:Q', title=x_title, 
@@ -1237,27 +1450,21 @@ with tabs[2]:
             alt.value(0.0),
             alt.value(1.0)
           ),
-          tooltip=['name', alt.Tooltip('reg_no:N', title='Reg No'),'Archetype',
-               alt.Tooltip('gpa:Q', format='.2f', title='Current GPA'),
-               alt.Tooltip('cgpa:Q', format='.2f', title='Historical Average'),
-               alt.Tooltip(f'{x_col}:Q', format='.2f', title=x_title)]
+          tooltip=_quad_tooltip
         )
         
         df_danger = clust_df[clust_df['Detailed_Status'].isin(danger_archetypes)]
         if not df_danger.empty:
-          danger_overlay = alt.Chart(df_danger).mark_text(text='⚠️', size=14, color='#f59e0b').encode(
+          danger_overlay = alt.Chart(df_danger).mark_text(text='⚠', size=14, color='#f59e0b').encode(
             x=f'{x_col}:Q', y='gpa:Q',
-            tooltip=['name', alt.Tooltip('reg_no:N', title='Reg No'),'Archetype',
-                 alt.Tooltip('gpa:Q', format='.2f', title='Current GPA'),
-                 alt.Tooltip('cgpa:Q', format='.2f', title='Historical Average'),
-                 alt.Tooltip(f'{x_col}:Q', format='.2f', title=x_title)]
+            tooltip=_quad_tooltip
           )
           scatter = (base_scatter + danger_overlay).properties(height=450).interactive()
         else:
           scatter = base_scatter.properties(height=450).interactive()
           
         if spotlight_student != "None":
-          df_spot = clust_df[clust_df['name'] == spotlight_student]
+          df_spot = clust_df[clust_df[_q_spot_col] == spotlight_student]
           if not df_spot.empty:
             spot_overlay = alt.Chart(df_spot).mark_circle(
               size=400, color='transparent', stroke='#fbbf24', strokeWidth=3
@@ -1276,8 +1483,9 @@ with tabs[2]:
         
         # Mobile-Friendly Companion Data Table
         with st.expander("View Quadrant Data Matrix (Tap-Free)"):
-          st_view_df = clust_df[['reg_no','name','gpa','cgpa','Archetype']].sort_values('gpa', ascending=False)
-          st_view_df = st_view_df.rename(columns={'reg_no':'Reg','name':'Name','gpa':'GPA','cgpa':'CGPA','Archetype':'Status'})
+          _mat_cols = (['campus'] if is_unified_mode else []) + ['reg_no','name','gpa','cgpa','Archetype']
+          st_view_df = clust_df[_mat_cols].sort_values('gpa', ascending=False)
+          st_view_df = st_view_df.rename(columns={'campus':'Campus','reg_no':'Reg','name':'Name','gpa':'GPA','cgpa':'CGPA','Archetype':'Status'})
           st.dataframe(st_view_df, width='stretch', hide_index=True)
       else:
         st.info("Not enough students for clustering (need ≥4 with complete subject data).")
@@ -1326,23 +1534,36 @@ with tabs[3]:
     hide_retakes_cb = st.checkbox("Filter Retake-Only Courses (<15% Cohort)", value=True, help="Exclude courses taken by isolated retake/backlog students")
 
   if not df_sub.empty:
+    def _fmt_pivot_idx(df_p):
+      if not is_unified_mode or df_p.empty:
+        return df_p
+      df_p = df_p.copy()
+      def _lbl(k):
+        parts = str(k).split(":")
+        return f"{parts[0]} · {parts[-1]}" if len(parts) >= 3 else str(k)
+      df_p.index = [_lbl(k) for k in df_p.index]
+      df_p.index.name = "campus · reg"
+      return df_p
+
     if "Standardized" in pivot_mode:
-      df_display, ret_found = get_clean_subject_pivot(df_sub, mode="standardized", show_code=show_code_in_elective, hide_rare_retakes=hide_retakes_cb)
-      st.dataframe(df_display, width='stretch')
+      df_display, ret_found = get_clean_subject_pivot(df_sub, mode="standardized", show_code=show_code_in_elective, hide_rare_retakes=hide_retakes_cb, index_col=_id_col)
+      st.dataframe(_fmt_pivot_idx(df_display), width='stretch')
       if ret_found:
         st.caption(f"Note: Retake Course(s) Isolated: `{', '.join(ret_found)}` (taken by single retake/backlog student, excluded from main grid).")
     elif "Raw Subject Codes" in pivot_mode:
-      df_display, ret_found = get_clean_subject_pivot(df_sub, mode="raw_cohort", hide_rare_retakes=hide_retakes_cb)
-      st.dataframe(df_display, width='stretch')
+      df_display, ret_found = get_clean_subject_pivot(df_sub, mode="raw_cohort", hide_rare_retakes=hide_retakes_cb, index_col=_id_col)
+      st.dataframe(_fmt_pivot_idx(df_display), width='stretch')
       if ret_found:
         st.caption(f"Note: Retake Course(s) Excluded: `{', '.join(ret_found)}`.")
     elif "Full Raw Matrix" in pivot_mode:
-      df_display, ret_found = get_clean_subject_pivot(df_sub, mode="full_raw")
-      st.dataframe(df_display, width='stretch')
+      df_display, ret_found = get_clean_subject_pivot(df_sub, mode="full_raw", index_col=_id_col)
+      st.dataframe(_fmt_pivot_idx(df_display), width='stretch')
     else:
       flipped = df_sub.pivot_table(
-        index='subject_code', columns='reg_no', values='gp', aggfunc='first'
+        index='subject_code', columns=_id_col, values='gp', aggfunc='first'
       )
+      if is_unified_mode and not flipped.empty:
+        flipped.columns = [f"{str(c).split(':')[0]} · {str(c).split(':')[-1]}" if len(str(c).split(':')) >= 3 else str(c) for c in flipped.columns]
       st.dataframe(flipped, width='stretch')
   else:
     st.info("No data to pivot.")
@@ -1358,7 +1579,7 @@ with tabs[4]:
   st.download_button(
     "Export Clearing List",
     csv,
-    f"clearing_list_{profile_name}_{exam_id}.csv",
+    f"clearing_list_{scope_key}_{exam_id}.csv",
     "text/csv"
   )
 
@@ -1380,7 +1601,7 @@ with tabs[4]:
   disp_df = df_main.sort_values(sort_col, ascending=sort_asc).reset_index(drop=True)
   disp_df.insert(0, '#', range(1, len(disp_df) + 1))
 
-  disp_cols = ['#', 'reg_no', 'name', 'gpa', 'cgpa', 'result_status', 'improvement_count', 'retake_count']
+  disp_cols = ['#', 'reg_no', 'name'] + (['campus'] if is_unified_mode else []) + ['gpa', 'cgpa', 'result_status', 'improvement_count', 'retake_count']
   st.dataframe(disp_df[disp_cols], hide_index=True, width='stretch')
 
 
@@ -1407,7 +1628,7 @@ with tabs[5]:
     c_col1, c_col2 = st.columns([1, 1])
     with c_col1:
       batch_nums = sorted(batch_groups.keys(), reverse=True)
-      cur_b = db._extract_batch_number(profile_name)
+      cur_b = _unified_batch_num if is_unified_mode else db._extract_batch_number(profile_name)
       def_b_idx = batch_nums.index(cur_b) if cur_b in batch_nums else 0
       sel_batch = st.selectbox(
         "CSE Batch:",
