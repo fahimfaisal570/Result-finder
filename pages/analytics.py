@@ -1768,16 +1768,17 @@ with tabs[5]:
             hier = cs.compute_campus_hierarchy(all_campus_rows, focus_college=focus_cmp)
             top_map = {t["k"]: t for t in hier["top_tiers"]}
             bot_map = {t["k"]: t for t in hier["bottom_tiers"]}
-            hk_cols = st.columns(6)
-            for col_w, (lbl, val) in zip(hk_cols, [
+            hk_items = [
               ("Ranked Total", str(hier["total_ranked"])),
               ("Top 5", f"{top_map[5]['focus_count']}/5" if 5 in top_map else "-"),
               ("Top 10", f"{top_map[10]['focus_count']}/10" if 10 in top_map else "-"),
               ("Top 25", f"{top_map[25]['focus_count']}/25" if 25 in top_map else "-"),
               ("Top 50", f"{top_map[50]['focus_count']}/50" if 50 in top_map else "-"),
               ("Top 100 / Bot 100", f"{top_map.get(100, {}).get('focus_count', '-')} / {bot_map.get(100, {}).get('focus_count', '-')}"),
-            ]):
-              col_w.metric(lbl, val)
+            ]
+            for row_start in (0, 3):
+              for col_w, (lbl, val) in zip(st.columns(3), hk_items[row_start:row_start + 3]):
+                col_w.metric(lbl, val)
 
             with st.expander("Preview Combined Ranking & Hierarchy Tables", expanded=False):
               st.dataframe(pd.DataFrame(hier["ranked"])[["rank", "reg_no", "name", "campus", "status", "gpa", "cgpa"]], hide_index=True, width='stretch')
