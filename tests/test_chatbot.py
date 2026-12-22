@@ -37,8 +37,8 @@ def test_classifier_cv_quality():
     b = _bundle()
     assert b["accuracy"] >= 0.80, f"CV accuracy too low: {b['accuracy']:.3f}"
     assert b["macro_f1"] >= 0.78, f"CV macro F1 too low: {b['macro_f1']:.3f}"
-    assert len(b["labels"]) == 10
-    assert len(b["confusion_matrix"]) == 10
+    assert len(b["labels"]) == 11
+    assert len(b["confusion_matrix"]) == 11
 
 
 def test_entity_extraction_edge_cases():
@@ -77,6 +77,7 @@ def test_all_intents_and_fallback():
         ("how many credits is ce-700 2nd semester", "credit_curriculum"),
         ("any pending exams", "pending_new_exams"),
         ("top 5 in cse 09", "top_performers"),
+        ("tell me how you work", "how_it_works"),
     ]
     with _real_db():
         for prompt, expected_intent in cases:
@@ -130,10 +131,28 @@ def test_data_integrity_and_scope():
         assert sum(r["Records"] for r in retakes["table"]) == stats["research_clean"]
 
         # Ensure zero branch/repo leaks in user-facing responses
-        for prompt in ("hello there", "dataset overview", "any pending exams", "retake rates by department"):
+        for prompt in (
+            "hello there",
+            "tell me what things you can do",
+            "tell me how you work",
+            "dataset overview",
+            "any pending exams",
+            "retake rates by department",
+        ):
             resp = engine.answer_query(prompt, b, anonymized=True)
             blob = resp["answer_md"].lower()
-            for forbidden in ("v2", "ingested", "known_exams", "result_finder", "main branch", "main snapshot"):
+            for forbidden in (
+                "v2",
+                "ingested",
+                "known_exams",
+                "result_finder",
+                "main branch",
+                "main snapshot",
+                "ai lab",
+                "academic advisor",
+                "under the hood",
+                "200 published",
+            ):
                 assert forbidden not in blob, f"Leaked {forbidden!r} in {prompt!r}: {blob}"
 
         # Regression checks for exam_id ranking keys, college intersection, and explicit 05/06 blocking
@@ -164,10 +183,49 @@ def test_data_integrity_and_scope():
         assert "1.50" in c1["answer_md"]
 
 
+def test_capabilities_and_how_it_works():
+    b = _bundle()
+    with _real_db():
+        hi = engine.answer_query("hi", b)
+        assert hi["intent"] == "greeting_help"
+        assert not hi["table"], "Short greeting should not include full capabilities table"
+
+        for prompt in (
+            "tell me what things you can do",
+            "what does this app do",
+            "list all your features",
+            "find out what you can do",
+        ):
+            resp = engine.answer_query(prompt, b)
+            assert resp["intent"] == "greeting_help", f"{prompt!r} -> {resp['intent']}"
+            assert len(resp["table"]) >= 10, f"Expected full capabilities table for {prompt!r}"
+
+        for prompt in (
+            "tell me how you work",
+            "explain how this project works",
+            "describe your architecture for my examiner",
+            "what algorithm do you use",
+            "search your architecture",
+            "tell me about my project",
+        ):
+            resp = engine.answer_query(prompt, b)
+            assert resp["intent"] == "how_it_works", f"{prompt!r} -> {resp['intent']}"
+            assert len(resp["metrics"]) == 4, f"Expected 4 live KPI metrics for {prompt!r}"
+            md = resp["answer_md"]
+            for tok in ("FeatureUnion", "LogisticRegression", "difflib", "mode=ro", "EMA", "0.30"):
+                assert tok in md, f"Missing {tok!r} in how_it_works for {prompt!r}"
+
+        # Non-regression boundary checks
+        assert engine.answer_query("tell me about the data sources", b)["intent"] == "dataset_overview"
+        assert engine.answer_query("predict graduation cgpa for 908 cse 09", b)["intent"] == "gpa_prediction"
+        assert engine.answer_query("find fahim", b)["intent"] == "student_lookup"
+
+
 if __name__ == "__main__":
     test_classifier_cv_quality()
     test_entity_extraction_edge_cases()
     test_all_intents_and_fallback()
     test_anonymized_demo_mode_masks_names()
     test_data_integrity_and_scope()
+    test_capabilities_and_how_it_works()
     print("ALL CHATBOT SELF-CHECKS PASSED.")

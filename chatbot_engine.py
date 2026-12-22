@@ -43,6 +43,7 @@ INTENT_LABELS: dict[str, str] = {
     "credit_curriculum": "Credits & Curriculum",
     "pending_new_exams": "Pending Exams",
     "top_performers": "Top Performers",
+    "how_it_works": "How It Works",
 }
 
 # ponytail: ~140 in-code utterances trained on startup (<100 ms); move to external JSON/joblib if corpus exceeds ~2k rows.
@@ -63,6 +64,12 @@ INTENT_CORPUS: list[tuple[str, str]] = [
     ("list your features and help", "greeting_help"),
     ("who are you", "greeting_help"),
     ("what commands can i ask", "greeting_help"),
+    ("tell me what things you can do", "greeting_help"),
+    ("what things can you do", "greeting_help"),
+    ("list all your functionalities", "greeting_help"),
+    ("what does this app do", "greeting_help"),
+    ("show all your features and capabilities", "greeting_help"),
+    ("find out what you can do", "greeting_help"),
     ("thanks for the help", "greeting_help"),
     ("thank you", "greeting_help"),
     # dataset_overview
@@ -200,6 +207,23 @@ INTENT_CORPUS: list[tuple[str, str]] = [
     ("top 3 students by cgpa", "top_performers"),
     ("rank the best students in fec cse 09", "top_performers"),
     ("who is rank 1 in cse 09", "top_performers"),
+    # how_it_works
+    ("tell me how you work", "how_it_works"),
+    ("how do you work", "how_it_works"),
+    ("explain how this project works", "how_it_works"),
+    ("how does campusbot work", "how_it_works"),
+    ("describe your architecture for my examiner", "how_it_works"),
+    ("what algorithm do you use", "how_it_works"),
+    ("how were you built", "how_it_works"),
+    ("explain your nlp pipeline", "how_it_works"),
+    ("how does your gpa prediction model work", "how_it_works"),
+    ("tell me about my project", "how_it_works"),
+    ("what model and libraries do you use", "how_it_works"),
+    ("explain how intent classification works here", "how_it_works"),
+    ("how does entity extraction work", "how_it_works"),
+    ("describe the system design and workflow", "how_it_works"),
+    ("what tech stack powers this chatbot", "how_it_works"),
+    ("how is this assistant implemented", "how_it_works"),
 ]
 
 COLLEGE_ALIASES: dict[str, str] = {
@@ -236,6 +260,28 @@ SEM_ONLY_RE = re.compile(
 )
 ORDINAL_YEAR = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
 ORDINAL_SEM = {1: "1st", 2: "2nd"}
+
+CAPABILITIES_RE = re.compile(
+    r"\b("
+    r"what\s+(?:things\s+|all\s+)?(?:can\s+you|you\s+can)\s+do"
+    r"|what\s+does\s+this\s+(?:app|bot|chatbot|assistant|project)\s+do"
+    r"|your\s+(?:features|capabilities|functionalities|functions|commands)"
+    r"|(?:list|show)\s+(?:all\s+)?(?:your\s+)?(?:features|capabilities|functionalities|commands|example\s+questions)"
+    r"|how\s+do\s+i\s+use\s+this"
+    r"|help"
+    r")\b",
+    re.IGNORECASE,
+)
+HOW_IT_WORKS_RE = re.compile(
+    r"\b("
+    r"how\s+(?:do\s+you|does\s+(?:it|this|campusbot|the\s+(?:app|bot|chatbot|system|project)))\s+work"
+    r"|how\s+(?:you|this|it)\s+(?:are|were|was|is)\s+(?:built|made|designed|trained|implemented)"
+    r"|(?:explain|describe|tell\s+me\s+about|show|search|view)\s+(?:your|the|this|my)\s+(?:project|architecture|pipeline|model|workflow|design|implementation|system|tech\s+stack|nlp)"
+    r"|what\s+(?:algorithm|model|ml|tech\s+stack|libraries)\s+do\s+you\s+use"
+    r"|how\s+does\s+(?:your\s+)?(?:gpa\s+prediction|intent\s+classifier|entity\s+extraction)\s+work"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
 def _is_allowed_profile(profile_name: str | None) -> bool:
@@ -445,6 +491,19 @@ def _disambiguate_intent(
         len(entities.get("profiles", [])) >= 2 or len(entities.get("colleges", [])) >= 2
     ):
         return "batch_campus_compare", max(confidence, 0.82)
+    if (
+        not entities.get("reg_no")
+        and not entities.get("target_cgpa")
+        and not entities.get("subject_code")
+        and HOW_IT_WORKS_RE.search(low)
+    ):
+        return "how_it_works", max(confidence, 0.85)
+    if (
+        not entities.get("reg_no")
+        and not entities.get("subject_code")
+        and CAPABILITIES_RE.search(low)
+    ):
+        return "greeting_help", max(confidence, 0.85)
     if (entities.get("reg_no") or entities.get("name_query")) and re.search(
         r"\b(find|lookup|look up|search|who is|name of)\b", low
     ):
@@ -524,15 +583,95 @@ def get_dataset_stats() -> dict[str, Any]:
     }
 
 
-def _handle_greeting() -> dict[str, Any]:
+def _handle_greeting(query: str = "") -> dict[str, Any]:
+    # ponytail: live regex split inside greeting_help keeps casual "hi" terse and capability questions detailed without adding a 12th intent; promote to separate intent if corpus/confusion matrix warrants it.
+    if not CAPABILITIES_RE.search(query):
+        return {
+            "answer_md": (
+                "Hi! I'm **CampusBot - your smart academic assistant**, running locally with zero API keys.\n\n"
+                "Ask me about academic results, or try **\"what can you do\"** for a full feature guide "
+                "and **\"how do you work\"** for a simple explanation of the project."
+            ),
+        }
+
+    table = [
+        {"Area": "Dataset Overview", "What You Can Ask / Get": "Total profiles, students, exams, subjects, colleges, and clean anonymized records", "Example Query": "dataset overview"},
+        {"Area": "Student Lookup", "What You Can Ask / Get": "Search by registration number or real name; shows CGPA, latest GPA, exams, and semester GPA trend chart", "Example Query": "find student 908 in cse 09"},
+        {"Area": "Multi-Match Student Picker", "What You Can Ask / Get": "When a common name matches multiple students, lists all matches with an interactive dropdown and View button", "Example Query": "find fahim"},
+        {"Area": "GPA Prediction & Target Calculator", "What You Can Ask / Get": "Forecasts remaining semester GPAs and graduation CGPA; calculates required GPA to reach a target CGPA", "Example Query": "what gpa do i need to reach 3.50 for 908 cse 09"},
+        {"Area": "Hardest Subjects", "What You Can Ask / Get": "Ranks courses by fail rate (GP = 0.0) then lowest average GP (min 10 attempts), filterable by dept, college, batch, or top N", "Example Query": "hardest cse subjects"},
+        {"Area": "Retake & Improvement Stats", "What You Can Ask / Get": "Department-level retake and improvement percentages from anonymized records (sessions 20+) with grouped bar chart", "Example Query": "retake rates by department"},
+        {"Area": "Batch & Campus Comparison", "What You Can Ask / Get": "Compares batches or colleges for a semester (or overall effective CGPA fallback) with bar chart", "Example Query": "compare fec vs mec cse 09"},
+        {"Area": "Credits & Curriculum", "What You Can Ask / Get": "Single-course credit weight (including CE-700 semester-aware override: 1.5 Sem 1 / 3.0 Sem 2) or full semester course table", "Example Query": "list cse semester 5 courses"},
+        {"Area": "Top Performers", "What You Can Ask / Get": "Effective-CGPA leaderboard for a batch or cross-campus merit ranking for a specific exam ID (top 1–25)", "Example Query": "top 5 in cse 09 / who topped exam 1889"},
+        {"Area": "Pending Grade Sheets", "What You Can Ask / Get": "Lists exams currently awaiting published grade sheets", "Example Query": "any pending exams"},
+        {"Area": "Project & Architecture Explanation", "What You Can Ask / Get": "Explains how CampusBot is built in plain English so you can present it to an examiner", "Example Query": "tell me how you work"},
+    ]
     return {
         "answer_md": (
-            "Hi! I'm **CampusBot - your smart academic assistant**, powered by a local "
-            "`TF-IDF + LogisticRegression` classifier, `re`/`difflib` entity extraction, "
-            "read-only SQLite analytics, and ML GPA forecasting.\n\n"
-            "Try asking about **hardest subjects**, **retake rates**, **FEC vs MEC comparisons**, "
-            "**course credits** (e.g. `CE-700 2nd semester`), **GPA predictions**, or **pending exams**."
+            "### What CampusBot Can Do\n"
+            "I am **CampusBot - your smart academic assistant**. I answer academic questions locally "
+            "using machine learning, simple text matching, and a read-only database — with **no API keys**.\n\n"
+            "**Controls & UI Features**\n"
+            "- Clickable **sample query chips** above the chat box\n"
+            "- Fixed header, tabs, chips, and input bar with a **scrollable chat box**\n"
+            "- **Default Batch Scope** dropdown in the sidebar (used when you skip a batch name)\n"
+            "- **Anonymized Demo Mode** toggle in the sidebar (**OFF by default**; turn ON to hide student names, mask registration prefixes, and block name searches)\n"
+            "- **Clear Chat** button and **Model Evaluation** tab (shows live accuracy, F1 score, confusion matrix, and training examples)\n\n"
+            "**Scope & Boundaries**\n"
+            "- Covers 5 colleges (FEC, MEC, NITER, SEC, SIMT) and 3 departments (CSE, EEE, Civil)\n"
+            "- Legacy batches 05 and 06 are excluded; retake stats use anonymized sessions 20+ only\n\n"
+            "Want to explain how I'm built to an examiner? Ask **\"tell me how you work\"**."
         ),
+        "table": table,
+    }
+
+
+def _handle_how_it_works(model_bundle: dict[str, Any]) -> dict[str, Any]:
+    st = get_dataset_stats()
+    intent_cnt = len(model_bundle.get("labels", []))
+    corpus_cnt = len(model_bundle.get("corpus", []))
+    acc_pct = float(model_bundle.get("accuracy", 0.0)) * 100.0
+    f1_pct = float(model_bundle.get("macro_f1", 0.0)) * 100.0
+    mis_cnt = len(model_bundle.get("misclassified", []))
+
+    return {
+        "answer_md": (
+            "### How CampusBot Works\n\n"
+            "CampusBot is a **local academic chatbot** built with Python, scikit-learn, SQLite, and Streamlit. "
+            "It does **not** use ChatGPT, any paid AI, or any API key — everything runs directly on this project's own code and data.\n\n"
+            "**How it answers your question**\n"
+            "1. **Check input:** Cleans your message and blocks old batches (05 and 06).\n"
+            "2. **Convert text to numbers:** Uses TF-IDF (FeatureUnion of 1–2 word pairs and 3–5 letter chunks) so it still works well with short phrases and small typos.\n"
+            f"3. **Guess your topic:** A LogisticRegression model trained on {corpus_cnt} example questions picks from {intent_cnt} topics. "
+            f"If confidence is below {CONFIDENCE_THRESHOLD:.2f}, it asks you to rephrase instead of guessing blindly.\n"
+            "4. **Find key details:** Uses regex rules and difflib fuzzy matching to pull out reg numbers, names, batches, colleges, subject codes, semesters, and target CGPA. "
+            "A few simple rule checks help when a sentence could mean two things.\n"
+            "5. **Fetch and show the answer:** Runs the right query or GPA calculation and replies with plain text, key numbers, tables, or charts.\n\n"
+            "**How GPA prediction works**\n"
+            "- Takes your past semester GPAs (needs at least 2 semesters).\n"
+            "- Combines two simple estimates 50/50: a straight-line trend and a recent weighted average (EMA, alpha = 0.6).\n"
+            "- Uses credit weights to predict final CGPA, and can solve what GPA you need to reach a target CGPA.\n\n"
+            "**Data, speed, and safety**\n"
+            f"- **Data covered:** {st['profiles']} profiles, {st['students']:,} students, {st['unique_exams']} exams ({st['exam_results']:,} results), "
+            f"{st['unique_subjects']} subjects ({st['subject_grades']:,} grades), {st['research_clean']:,} clean retake/improvement records "
+            f"({st['research_excluded']} bad rows removed), {len(st['colleges'])} colleges ({', '.join(st['colleges'])}), "
+            f"and {len(st['pending_grades'])} pending sheet(s).\n"
+            "- **Safe database access:** Opens SQLite in read-only mode (mode=ro) with parameterized queries, so it cannot edit data or break from bad input.\n"
+            "- **Privacy toggle:** Anonymized Demo Mode is OFF by default. Turning it ON hides real names, masks reg numbers, and blocks name searches.\n"
+            "- **Fast UI:** The model trains once and stays cached. Database counts cache for 5 minutes.\n\n"
+            "**Simple limits to mention to your examiner**\n"
+            f"- It handles {intent_cnt} fixed topics instead of open-ended chat — so it is predictable and never makes up fake grades.\n"
+            f"- On 5-fold cross-validation it gets **{acc_pct:.1f}% accuracy** (**{f1_pct:.1f}% macro F1**, {mis_cnt} mistakes out of {corpus_cnt} examples), shown honestly in the Model Evaluation tab.\n"
+            "- More training examples later would reduce the need for rule checks.\n\n"
+            "Want a list of everything you can ask? Try **\"tell me what things you can do\"**."
+        ),
+        "metrics": [
+            {"label": "Intents", "value": f"{intent_cnt}"},
+            {"label": "Training Examples", "value": f"{corpus_cnt}"},
+            {"label": "5-Fold CV Accuracy", "value": f"{acc_pct:.1f}%"},
+            {"label": "Macro F1", "value": f"{f1_pct:.1f}%"},
+        ],
     }
 
 
@@ -1233,7 +1372,9 @@ def answer_query(
         )
 
     if intent == "greeting_help":
-        payload = _handle_greeting()
+        payload = _handle_greeting(cleaned)
+    elif intent == "how_it_works":
+        payload = _handle_how_it_works(model_bundle)
     elif intent == "dataset_overview":
         payload = _handle_overview()
     elif intent == "student_lookup":

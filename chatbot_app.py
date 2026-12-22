@@ -21,6 +21,19 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 ui.inject_essential_ui()
+# Neutralize teal code-pill boxes inside chat messages so replies look clean, not AI-generated.
+st.markdown(
+    """<style>
+    [data-testid="stChatMessage"] code {
+        background: transparent !important;
+        color: inherit !important;
+        border: none !important;
+        padding: 0 !important;
+        font-size: 0.92em !important;
+    }
+    </style>""",
+    unsafe_allow_html=True,
+)
 
 STARTER_PROMPTS = [
     "Dataset overview",
@@ -231,7 +244,8 @@ with tab_chat:
             with st.chat_message("assistant", avatar=":material/school:"):
                 st.markdown(
                     "Ask about **hardest subjects**, **retake rates**, **campus comparisons**, "
-                    "**course credits**, **GPA predictions**, **top performers**, or **pending exams**."
+                    "**course credits**, **GPA predictions**, **top performers**, or **pending exams** — "
+                    "or ask **what can you do** / **how do you work**."
                 )
 
         for idx, msg in enumerate(st.session_state.messages):
@@ -261,7 +275,7 @@ with tab_chat:
 
 with tab_eval:
     st.markdown(
-        "**Pipeline:** `TF-IDF (1–2 n-grams, sublinear TF)` → `LogisticRegression (C=4.0)` "
+        "**Pipeline:** `FeatureUnion(word 1–2 n-grams + char_wb 3–5 n-grams, sublinear TF)` → `LogisticRegression (C=4.0)` "
         "→ `re / difflib entity extraction` → `Read-only SQLite / ML / Pending Exam Tracker`"
     )
     m1, m2, m3, m4 = st.columns(4)

@@ -170,5 +170,12 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
   - [x] Task 32.1: Structured manual senior-level CodeRabbit review against `v2`
   - [x] Task 32.2: Fix Critical/Warning issues, re-verify, and update `.coderabbit/review_report.md`
 
+- [x] Wave 33: Detailed Capabilities & Examiner-Ready "How It Works" (`CampusBot`)
+  - [x] Task 33.1: Add `how_it_works` intent (16 utterances), enrich `greeting_help` (6 capability utterances), add `CAPABILITIES_RE` / `HOW_IT_WORKS_RE` + pre-`student_lookup` disambiguation guards in `chatbot_engine.py`
+  - [x] Task 33.2: Upgrade `_handle_greeting(cleaned)` (short welcome vs 11-row capabilities table/guide) and add `_handle_how_it_works(model_bundle)` (live CV metrics + live DB stats + 6-section examiner walkthrough)
+  - [x] Task 33.3: Align welcome hint and `Model Evaluation` `FeatureUnion` pipeline caption in `chatbot_app.py`
+  - [x] Task 33.4: Extend `tests/test_chatbot.py` (11 intents, paraphrases, non-regression boundaries, expanded forbidden-term scan); verify `py_compile`, standalone self-check, `pytest`, and Streamlit `AppTest`
+  - [x] Task 33.5: Manual CodeRabbit review & fix loop logged in `.coderabbit/review_report.md`; update `prd.json`, `progress.txt`, `.gsd/ROADMAP.md`, and `.gsd/STATE.md`
+
 
 

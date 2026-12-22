@@ -70,3 +70,16 @@
   - Restored unreferenced `exam_monitor/known_exams.json` from `v2`.
 - **Verification:** `py_compile` clean · `python tests/test_chatbot.py` passed · Streamlit `AppTest` OK (`Profiles: 39`, `Students: 1,772`, `Grades: 66,806`, `Research: 25,578`) · `pytest -q` **73/73 passed (7.92s)**.
 - **Open findings:** **0 Critical · 0 Warning · 0 Info**.
+
+### Wave 33 Review — Detailed Capabilities & Examiner-Ready `how_it_works` (2026-12-22)
+- **Method:** Structured Manual Senior-Engineer CodeRabbit Review (`coderabbit` CLI `NOT_INSTALLED`).
+- **Severity Breakdown:** **0 Critical · 0 Warning unresolved (2 caught & fixed during verification) · 0 Info**.
+- **Resolved During Verification:**
+  1. **[Warning -> Fixed] `chatbot_engine.py` — `CAPABILITIES_RE` word order:** Matched `can you do` but missed `you can do` (e.g. `"tell me what things you can do"`), causing the short greeting to return instead of the 11-row capabilities table. Fixed to `(?:can\s+you|you\s+can)\s+do`.
+  2. **[Warning -> Fixed] `chatbot_engine.py` — `HOW_IT_WORKS_RE` verb coverage:** `"search your architecture"` bypassed `HOW_IT_WORKS_RE` and was hijacked by the `student_lookup` guard. Added `show|search|view` alternatives to `HOW_IT_WORKS_RE`.
+- **Verified Checks:**
+  - Security: Zero `unsafe_allow_html`, zero new SQL, zero secrets/API keys, zero PII exposed; hard read-only SQLite URI (`?mode=ro`) unchanged.
+  - Forbidden-term scan: Passed across `"hello there"`, `"tell me what things you can do"`, `"tell me how you work"`, `"dataset overview"`, `"any pending exams"`, `"retake rates by department"` (zero leaks of `v2`, `ingested`, `known_exams`, `result_finder`, `main branch`, `main snapshot`, `ai lab`, `academic advisor`, `under the hood`, `200 published`).
+  - Accuracy & live state: Live CV metrics (`165` utterances, `11` intents, `0.8545` acc, `0.8545` macro F1) and live DB stats computed dynamically; Anonymized Demo Mode default accurately documented as **OFF**; `chatbot_app.py` caption accurately describes `FeatureUnion(word 1–2 n-grams + char_wb 3–5 n-grams, sublinear TF)`.
+  - Performance & UI: `get_dataset_stats()` runs only when `how_it_works` is triggered; `st.container(height=480)` unchanged; `AppTest` passed for `'hi'` (3 dfs, 8 metrics), `'tell me what things you can do'` (4 dfs, 8 metrics), `'tell me how you work'` (3 dfs, 12 metrics) with `0` exceptions.
+- **Verification:** `py_compile` clean · `python tests/test_chatbot.py` passed · `pytest tests/test_chatbot.py -q` **6 passed (12.34s)** · Streamlit `AppTest` OK.

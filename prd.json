@@ -99,6 +99,59 @@
       "priority": 7,
       "passes": true,
       "notes": "73/73 pytest passed (7.89s), standalone self-check passed, AppTest passed, manual CodeRabbit review logged with 0 unresolved Critical/Warning."
+    },
+    {
+      "id": "US-CB-008",
+      "title": "Detailed Capabilities Reply (greeting_help)",
+      "description": "Return a concise welcome for short greetings and a full 11-row capabilities table with UI/privacy controls and scope boundaries for capability questions.",
+      "acceptanceCriteria": [
+        "Pure greetings ('hi') return a short welcome without a table",
+        "Capability prompts ('tell me what things you can do', 'what does this app do', 'list all your features', 'find out what you can do') return greeting_help with >= 10 table rows",
+        "Reflects Anonymized Demo Mode OFF by default and contains zero forbidden terms"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": "Verified via tests/test_chatbot.py::test_capabilities_and_how_it_works and AppTest ('hi' -> 3 dfs, 'tell me what things you can do' -> 4 dfs). Fixed CAPABILITIES_RE to match both 'can you do' and 'you can do'."
+    },
+    {
+      "id": "US-CB-009",
+      "title": "Examiner-Ready how_it_works Intent & Live Explanation",
+      "description": "Add 11th intent how_it_works returning a 6-section viva-ready project explanation with live CV metrics and live DB stats.",
+      "acceptanceCriteria": [
+        "Routes 'tell me how you work', 'explain how this project works', 'describe your architecture for my examiner', 'what algorithm do you use', 'search your architecture', 'tell me about my project' to how_it_works",
+        "Does not hijack dataset_overview, gpa_prediction, or student_lookup",
+        "Returns 4 live KPI metrics and mentions FeatureUnion, LogisticRegression, difflib, mode=ro, EMA, 0.30",
+        "5-fold CV accuracy >= 0.80 and macro F1 >= 0.78"
+      ],
+      "priority": 9,
+      "passes": true,
+      "notes": "165 utterances / 11 intents achieved 0.8545 CV accuracy and 0.8545 macro F1 (24 misclassified). Added show|search|view to HOW_IT_WORKS_RE after test caught 'search your architecture' -> student_lookup."
+    },
+    {
+      "id": "US-CB-010",
+      "title": "UI Copy Alignment (chatbot_app.py)",
+      "description": "Add discoverability hint to chat welcome and align Model Evaluation caption with actual FeatureUnion pipeline.",
+      "acceptanceCriteria": [
+        "Welcome message mentions 'what can you do' and 'how do you work'",
+        "Model Evaluation caption accurately describes FeatureUnion(word 1–2 n-grams + char_wb 3–5 n-grams, sublinear TF)",
+        "AppTest renders all 3 prompts with 0 exceptions"
+      ],
+      "priority": 10,
+      "passes": true,
+      "notes": "Verified with headless Streamlit AppTest: 'hi' (3 dfs, 8 metrics), 'tell me what things you can do' (4 dfs, 8 metrics), 'tell me how you work' (3 dfs, 12 metrics)."
+    },
+    {
+      "id": "US-CB-011",
+      "title": "Wave 33 Verification & CodeRabbit Review Gate",
+      "description": "Extend tests/test_chatbot.py, verify py_compile + pytest + AppTest, log manual CodeRabbit review, and update GSD/Ralph trackers.",
+      "acceptanceCriteria": [
+        "py_compile clean, tests/test_chatbot.py passes standalone and via pytest",
+        "Expanded forbidden-term scan covers ai lab, academic advisor, under the hood, 200 published",
+        "Manual CodeRabbit review logged in .coderabbit/review_report.md with 0 unresolved Critical/Warning items"
+      ],
+      "priority": 11,
+      "passes": true,
+      "notes": "py_compile clean, standalone passed, pytest tests/test_chatbot.py 6 passed in 12.34s, AppTest 0 exceptions, Wave 33 review logged."
     }
   ]
 }

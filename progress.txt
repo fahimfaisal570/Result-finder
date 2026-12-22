@@ -29,3 +29,15 @@ Branch: `chatbot` (branched from `v2` @ `b95d8f4`, JSON snapshots from `main`)
 - **Verification:** `py_compile` clean · `python tests/test_chatbot.py` passed · `pytest -q` **73/73 passed (7.89s)** · Streamlit `AppTest` startup OK (2 tabs, 8 metrics, 1 sidebar toggle, 0 exceptions).
 - **CodeRabbit (manual fallback):** CLI not installed; structured review appended to `.coderabbit/review_report.md` with 0 unresolved Critical/Warning findings.
 ---
+
+## 2026-12-22 — Wave 33 Complete (US-CB-008 through US-CB-011)
+- Added `how_it_works` intent (16 utterances), enriched `greeting_help` (6 capability utterances), and added `CAPABILITIES_RE` / `HOW_IT_WORKS_RE` + pre-`student_lookup` disambiguation guards in `chatbot_engine.py`.
+- Upgraded `_handle_greeting(query)` to return a terse welcome for short greetings and an 11-row capabilities table + controls/scope guide for capability questions.
+- Added `_handle_how_it_works(model_bundle)` returning 4 live KPI cards and a 6-section examiner-ready project walkthrough populated dynamically from `model_bundle` and `get_dataset_stats()`.
+- Updated `chatbot_app.py` welcome hint and `Model Evaluation` `FeatureUnion` pipeline caption.
+- **Bugs caught & fixed during verification:**
+  1. `CAPABILITIES_RE` matched `can you do` but not `you can do` (failed on `"tell me what things you can do"`) -> changed to `(?:can\s+you|you\s+can)\s+do`.
+  2. `HOW_IT_WORKS_RE` missed `"search your architecture"` (hijacked by `student_lookup` guard) -> added `show|search|view` verb alternatives.
+- **Metrics & Verification:** `165` utterances / `11` intents · 5-fold CV **`0.8545` acc / `0.8545` macro F1** (`24` misclassified) · `py_compile` clean · `python tests/test_chatbot.py` passed · `pytest tests/test_chatbot.py -q` **6 passed (12.34s)** · Streamlit `AppTest` OK (`'hi'`, `'tell me what things you can do'`, `'tell me how you work'`, `0` exceptions, toggle default `False`).
+- **CodeRabbit (manual fallback):** Wave 33 review appended to `.coderabbit/review_report.md` with 0 unresolved Critical/Warning findings.
+---
