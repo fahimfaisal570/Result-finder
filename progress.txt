@@ -1,0 +1,31 @@
+# Ralph Progress Log — Hybrid Academic Advisor Chatbot
+Started: 2026-12-22
+Branch: `chatbot` (branched from `v2` @ `b95d8f4`, JSON snapshots from `main`)
+---
+## Codebase Patterns
+- **Zero-New-Dependencies (Ponytail):** Reuse `streamlit 1.58.0`, `scikit-learn 1.8.0`, `pandas`, `numpy`, `altair`, `plotly`, plus stdlib `re`, `difflib`, `sqlite3`, `hashlib`, `json`.
+- **Read-Only SQLite URI:** `db.get_connection()` returns a raw thread-local connection; chatbot custom SQL uses `sqlite3.connect(f"file:{db.DB_PATH}?mode=ro", uri=True)` for hard read-only safety.
+- **Data Gotcha — `research_records`:** Contains 3 corrupted rows where `department` is numeric (`2022654892`, `2022654919`, `2022954925`). Always filter `WHERE department IN ('CSE', 'EEE', 'Civil')`.
+- **Data Gotcha — `get_retake_success_stats()`:** Returned `[]` on `cse 09` and `cse 07` in the current DB; retake/improvement analytics read `research_records` instead.
+- **Engine-Level Privacy:** Anonymized Demo Mode defaults to **ON** inside `chatbot_engine.py`, not only in the UI.
+- **Cross-Branch Snapshot:** `main:exam_monitor/known_exams.json` is a strict superset of `v2` (319 vs 274 IDs, `v2_only=0`). `main:saved_profiles.json` (37 profiles) is superseded by `v2` DB (45 profiles) and skipped.
+
+## 2026-12-22 — Wave 27 Complete (US-CB-001)
+- Committed uncommitted `.coderabbit/review_report.md` and `result_finder.db` on `v2` locally (`b95d8f4`, no push).
+- Created and switched to `chatbot` from `v2`.
+- Snapshotted `exam_monitor/known_exams.json` (319 exam IDs) and `exam_monitor/pending_grades.json` (`1960`, `1964`) from `main`.
+- Initialized `.gsd/*` updates, `prd.json`, and `progress.txt`.
+---
+
+## 2026-12-22 — Waves 28–32 Complete (US-CB-002 through US-CB-007)
+- Built `chatbot_engine.py` (10 intents, 143 utterances, `FeatureUnion` word+char_wb TF-IDF + `LogisticRegression(C=4.0)`, stdlib `re`+`difflib` entity extraction, read-only SQLite URI helpers, `database.py` + `ml_predictor.py` + `main` JSON diff, engine-level Anonymized Demo Mode defaulting to ON).
+- Built `chatbot_app.py` (reuses `ui_components.inject_essential_ui()`, Chat + AI Lab Evaluation tabs, `st.pills` chips, `st.write_stream`, inline Altair charts, Under the Hood trace expander).
+- Built `tests/test_chatbot.py` (standalone + pytest compatible).
+- **Bugs caught & fixed during verification:**
+  1. SyntaxError in f-string backslash in `_handle_top_performers` -> extracted `exam_title`.
+  2. Initial word-only TF-IDF 5-fold CV accuracy `0.7286` -> upgraded to `FeatureUnion(word 1-2, char_wb 3-5)` + refined greeting utterances -> **`0.8392` accuracy, `0.8313` macro F1**.
+  3. `db.get_effective_cgpa_per_student()` returns `effective_cgpa` (not `cgpa`) -> fixed both callers (`_handle_top_performers` and `_handle_batch_campus_compare` fallback).
+  4. Sibling tests (`test_database.py`, `test_full_system.py`) monkeypatch `db.DB_PATH` at import time during pytest collection -> added `_real_db()` context manager in `tests/test_chatbot.py`.
+- **Verification:** `py_compile` clean · `python tests/test_chatbot.py` passed · `pytest -q` **73/73 passed (7.89s)** · Streamlit `AppTest` startup OK (2 tabs, 8 metrics, 1 sidebar toggle, 0 exceptions).
+- **CodeRabbit (manual fallback):** CLI not installed; structured review appended to `.coderabbit/review_report.md` with 0 unresolved Critical/Warning findings.
+---

@@ -136,5 +136,39 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
 - [x] Wave 26: Ralph Loop Verification & CodeRabbit Gate
   - [x] Task 26.1: Add 4 unit/integration tests (`tests/test_full_system.py`) and confirm `61/61` pass (`pytest -q`) & `py_compile` clean
 
+---
+
+## Hybrid Academic Advisor Chatbot (`chatbot` branch)
+
+- [x] Wave 27: Commit `v2`, Branch Isolation & Cross-Branch Data Snapshot
+  - [x] Task 27.1: Commit `.coderabbit/review_report.md` and `result_finder.db` on `v2` (`b95d8f4`), branch `chatbot`
+  - [x] Task 27.2: Overwrite `exam_monitor/known_exams.json` (319 IDs) & `exam_monitor/pending_grades.json` (2 pending) from `main`
+  - [x] Task 27.3: Initialize GSD updates and Ralph Loop trackers (`prd.json`, `progress.txt`)
+
+- [x] Wave 28: NLP Core (`chatbot_engine.py`: Intent Classifier + Entity Extractor)
+  - [x] Task 28.1: Label 143 utterances across 10 intents; `train_and_evaluate()` with 5-fold `StratifiedKFold` CV (`0.8392` acc, `0.8313` macro F1)
+  - [x] Task 28.2: Stdlib `extract_entities()` (`re` + `difflib`)
+  - [x] Task 28.3: Confidence threshold (`< 0.30` fallback) and explicit-entity disambiguation guard
+
+- [x] Wave 29: Data/ML Tool Dispatchers (`chatbot_engine.py`)
+  - [x] Task 29.1: Wire handlers reusing `database.py` & `ml_predictor.predict_future_gpas`
+  - [x] Task 29.2: Add read-only parameterized SQL helpers (`dataset_overview`, `hardest_subjects`, `retake_stats`)
+  - [x] Task 29.3: Wire `pending_new_exams` diffing `main` JSONs against DB `exam_id`s
+  - [x] Task 29.4: Enforce Anonymized Demo Mode masking centrally in engine
+
+- [x] Wave 30: Streamlit Showcase UI (`chatbot_app.py`)
+  - [x] Task 30.1: Sidebar (KPIs, sync badge, Anonymized Demo Mode ON by default, scope filter, Clear Chat)
+  - [x] Task 30.2: Chat tab (`st.pills`, `st.chat_message`, `st.write_stream`, inline charts, Under the Hood expander)
+  - [x] Task 30.3: AI Lab Evaluation tab (CV metrics, confusion matrix, per-intent report, misclassified samples)
+
+- [x] Wave 31: Verification Check & Ralph Loop Completion
+  - [x] Task 31.1: Create `tests/test_chatbot.py` (standalone + `pytest`)
+  - [x] Task 31.2: Run `py_compile`, `tests/test_chatbot.py`, `AppTest`, and full `pytest -q` (`73/73` pass)
+  - [x] Task 31.3: Update `prd.json`, `progress.txt`, and `.gsd/STATE.md`
+
+- [x] Wave 32: CodeRabbit Review & Fix Loop (Manual Fallback)
+  - [x] Task 32.1: Structured manual senior-level CodeRabbit review against `v2`
+  - [x] Task 32.2: Fix Critical/Warning issues, re-verify, and update `.coderabbit/review_report.md`
+
 
 

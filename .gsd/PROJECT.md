@@ -24,3 +24,9 @@
 - `pages/results.py` — Results page
 - `pages/transcript.py` — Transcript page
 - `ui_components.py` — Shared CSS/JS injection
+
+## Chatbot Sub-Project (`chatbot` branch)
+- **Goal:** Zero-API-key Hybrid Academic Advisor Chatbot for the AI Lab Exam, built on `v2` data/ML + `main` exam-monitor JSON snapshots.
+- **Stack:** `scikit-learn` (`TfidfVectorizer` + `LogisticRegression` + 5-fold `StratifiedKFold`), stdlib (`re`, `difflib`, `sqlite3`, `json`), Streamlit (`st.chat_message`, `st.write_stream`, `st.pills`, Plotly/Altair).
+- **Privacy:** Anonymized Demo Mode defaults to **ON** at the engine layer.
+- **New files:** `chatbot_engine.py`, `chatbot_app.py`, `tests/test_chatbot.py`, `prd.json`, `progress.txt`.

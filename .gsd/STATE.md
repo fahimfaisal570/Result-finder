@@ -36,4 +36,5 @@
 - Wave 17: Multi-Campus Monitor Sync & CodeRabbit Gate completed (52/52 tests pass, `main` + `v2` updated locally without pushing)
 - Waves 18–21: All-Campus Discovery Mode, Senior Re-Add Mod-10 UI, One-Click Campus Provisioning + Main Exam Batch Scan, and Cloud-to-Local JSON Sync Bundle completed (56/56 tests pass)
 - Waves 22–26: Dynamic Campus Top Headers (all surfaces) & All-Campus Merit Ranking + Hierarchy Comparison PDF (`Top/Bottom 5, 10, 25, 50, 100`) completed across Analytics, Results, and Exam Monitor (61/61 tests pass)
+- Waves 27–32 (`chatbot` branch): Zero-API-key Hybrid Academic Advisor Chatbot (`chatbot_engine.py`, `chatbot_app.py`, `tests/test_chatbot.py`), `main` JSON snapshots (`known_exams.json` 319 IDs, `pending_grades.json` 2 pending), 5-fold CV `0.8392` acc / `0.8313` macro F1, Anonymized Demo Mode ON by default, manual CodeRabbit gate passed (73/73 tests pass, Streamlit AppTest OK)
 

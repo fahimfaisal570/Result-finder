@@ -1,0 +1,104 @@
+{
+  "project": "Hybrid Academic Advisor Chatbot (AI Lab Exam)",
+  "branchName": "chatbot",
+  "baseBranch": "v2",
+  "secondaryDataBranch": "main",
+  "description": "Zero-API-key hybrid academic advisor chatbot combining TF-IDF + LogisticRegression intent classification, stdlib entity extraction, read-only SQLite analytics, ML GPA forecasting, and main-branch exam-monitor snapshots in a polished Streamlit showcase UI.",
+  "userStories": [
+    {
+      "id": "US-CB-001",
+      "title": "Commit v2, Branch Isolation & Cross-Branch Data Snapshot",
+      "description": "Preserve uncommitted v2 state in a local commit, branch chatbot from v2 with the freshest DB, and snapshot main's newer exam_monitor JSON files onto chatbot only.",
+      "acceptanceCriteria": [
+        "Uncommitted .coderabbit/review_report.md and result_finder.db committed on v2 locally (no push)",
+        "chatbot branch created from v2 with the freshest 30,195,712-byte result_finder.db",
+        "exam_monitor/known_exams.json (319 IDs) and exam_monitor/pending_grades.json (2 pending) pulled from main",
+        "saved_profiles.json skipped (superseded by 45-profile v2 DB)"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": "Committed v2 at b95d8f4; branched chatbot; snapshotted known_exams.json (12:126, 13:117, 14:76) and pending_grades.json (1960, 1964) from main."
+    },
+    {
+      "id": "US-CB-002",
+      "title": "TF-IDF + LogisticRegression Intent Classifier",
+      "description": "Train an explainable, zero-API-key intent classifier in-memory with 5-fold stratified cross-validation metrics and a confidence fallback guard.",
+      "acceptanceCriteria": [
+        "10 intents with ~140 curated training utterances",
+        "StratifiedKFold(5) CV accuracy >= 0.80 and macro F1 >= 0.78",
+        "Exposes confusion matrix, per-intent report, and misclassified examples",
+        "Confidence < 0.30 triggers polite fallback with top-3 intent suggestions"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": "FeatureUnion(word 1-2 n-grams + char_wb 3-5 n-grams) + LogisticRegression(C=4.0) over 143 utterances achieved 5-fold CV accuracy=0.8392, macro_f1=0.8313."
+    },
+    {
+      "id": "US-CB-003",
+      "title": "Stdlib Entity Extractor",
+      "description": "Extract structured entities from natural language prompts using Python stdlib re and difflib only.",
+      "acceptanceCriteria": [
+        "Extracts subject_code, profile_name (longest match wins), college, dept (CE-700 disambiguated), semester, reg_no, exam_id, top_n, target_cgpa, name_query",
+        "Skips 4-digit calendar years when detecting reg_no",
+        "Zero external NLP dependencies added"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": "Verified in tests/test_chatbot.py::test_entity_extraction_edge_cases."
+    },
+    {
+      "id": "US-CB-004",
+      "title": "Read-Only Tool Dispatchers & Cross-Branch Diff",
+      "description": "Route classified intents to existing database.py, ml_predictor.py, credit_mapping.json helpers, 3 minimal read-only SQL helpers, and main JSON diff.",
+      "acceptanceCriteria": [
+        "All SQL queries are parameterized and executed on a read-only SQLite URI",
+        "retake_stats queries research_records filtered to department IN ('CSE','EEE','Civil')",
+        "pending_new_exams diffs main known_exams.json & pending_grades.json against DB exam_id set",
+        "Graceful handling for missing JSON, empty DB results, and ambiguous reg_no"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": "Fixed effective_cgpa key lookup in top_performers and batch_campus_compare fallback; all 10 intents + fallback verified."
+    },
+    {
+      "id": "US-CB-005",
+      "title": "Anonymized Demo Mode (Engine-Level Privacy, ON by Default)",
+      "description": "Protect student PII centrally in chatbot_engine.py so classroom/projector demos never expose real names when enabled.",
+      "acceptanceCriteria": [
+        "Defaults to ON in both chatbot_engine.answer_query() and Streamlit sidebar toggle",
+        "Masks student names deterministically in answer markdown, tables, and chart labels",
+        "Toggleable OFF for personal testing"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": "Verified masking of names, reg prefixes, top-performers table, and blocking of name-based lookup when ON."
+    },
+    {
+      "id": "US-CB-006",
+      "title": "Polished Streamlit UI & Explainability Panel",
+      "description": "Build chatbot_app.py reusing ui_components.inject_essential_ui() and .streamlit/config.toml with Chat and AI Lab Evaluation tabs.",
+      "acceptanceCriteria": [
+        "Sidebar with DB KPIs, main monitor badge, Anonymized Demo Mode toggle (ON), default scope filter, Clear Chat",
+        "Chat tab with st.pills starter chips, st.chat_message, st.write_stream, inline metrics/tables/charts, and Under the Hood trace expander",
+        "AI Lab Evaluation tab with 5-fold CV metrics, confusion matrix heatmap, per-intent report, misclassified samples, and corpus viewer"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": "Streamlit AppTest startup passed cleanly: 2 tabs, 8 metrics, 1 sidebar toggle, 0 exceptions."
+    },
+    {
+      "id": "US-CB-007",
+      "title": "Automated Verification & CodeRabbit Gate",
+      "description": "Verify with one runnable test file, full regression pytest, and structured manual CodeRabbit review logged in .coderabbit/review_report.md.",
+      "acceptanceCriteria": [
+        "tests/test_chatbot.py passes standalone and via pytest",
+        "py_compile clean on all new Python files",
+        "Existing pytest -q suite passes with zero regressions",
+        "Manual CodeRabbit review records zero unresolved Critical/Warning findings"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": "73/73 pytest passed (7.89s), standalone self-check passed, AppTest passed, manual CodeRabbit review logged with 0 unresolved Critical/Warning."
+    }
+  ]
+}
