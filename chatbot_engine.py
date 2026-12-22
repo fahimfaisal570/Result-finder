@@ -454,12 +454,14 @@ def extract_entities(text: str, profiles: dict[str, Any] | None = None) -> dict[
         entities["reg_no"] = n_int
         break
 
+    name_scrub = re.sub(r"\b(?:cse|eee|civil)\s*\d{2}\b", " ", text_wo_subj, flags=re.IGNORECASE)
     name_scrub = re.sub(
-        r"\b(find|lookup|look|up|search|for|show|student|name|reg|registration|no|number|"
-        r"details|profile|cgpa|gpa|history|transcript|grades|result|check|who|is|of|in|from|"
-        r"the|and|what|current|semester|breakdown|cse|eee|civil|mec|fec|niter|sec|simt)\b",
+        r"\b(find|lookup|look|up|search|for|show|get|give|me|tell|please|student|name|reg|registration|no|number|"
+        r"details|profile|cgpa|gpa|history|transcript|grades|results?|records?|summary|info|academic|full|all|"
+        r"check|who|is|of|in|from|with|about|his|her|their|my|the|and|what|current|semester|breakdown|"
+        r"cse|eee|civil|mec|fec|niter|sec|simt)\b",
         " ",
-        text_wo_subj,
+        name_scrub,
         flags=re.IGNORECASE,
     )
     name_scrub = re.sub(r"\s+", " ", re.sub(r"\b\d+\b|[^a-zA-Z\s.]", " ", name_scrub)).strip()
@@ -504,8 +506,9 @@ def _disambiguate_intent(
         and CAPABILITIES_RE.search(low)
     ):
         return "greeting_help", max(confidence, 0.85)
-    if (entities.get("reg_no") or entities.get("name_query")) and re.search(
-        r"\b(find|lookup|look up|search|who is|name of)\b", low
+    if (entities.get("reg_no") or entities.get("name_query")) and (
+        re.search(r"\b(find|lookup|look up|search|who is|name of)\b", low)
+        or (entities.get("profile_name") and re.search(r"\b(results?|cgpa|gpa|grades|transcript)\b", low))
     ):
         return "student_lookup", max(confidence, 0.80)
     return raw_intent, confidence

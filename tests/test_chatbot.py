@@ -220,6 +220,17 @@ def test_capabilities_and_how_it_works():
         assert engine.answer_query("predict graduation cgpa for 908 cse 09", b)["intent"] == "gpa_prediction"
         assert engine.answer_query("find fahim", b)["intent"] == "student_lookup"
 
+        # Natural name + batch + filler phrasing must match exact student lookup
+        for q_fahim in (
+            "find fahim cse 09",
+            "find fahim cse 09, his results",
+            "find fahim cse09",
+            "fahim cse 09 results",
+        ):
+            r_f = engine.answer_query(q_fahim, b)
+            assert r_f["intent"] == "student_lookup", f"{q_fahim!r} -> {r_f['intent']}"
+            assert "Fahim Faisal" in r_f["answer_md"] and "959" in r_f["answer_md"], q_fahim
+
 
 if __name__ == "__main__":
     test_classifier_cv_quality()
