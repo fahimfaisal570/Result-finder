@@ -1057,6 +1057,7 @@ def compute_campus_hierarchy(results, focus_college="FEC", tiers=DEFAULT_HIERARC
                 "status": status_str,
                 "gpa": round(gpa_val, 2),
                 "cgpa": round(cgpa_val, 2),
+                "_has_fail": has_fail,
                 "_reg_sort": reg_sort,
             })
         else:
@@ -1119,13 +1120,8 @@ def compute_campus_hierarchy(results, focus_college="FEC", tiers=DEFAULT_HIERARC
         clist = [x for x in ranked_raw if x["campus"] == c]
         gpas = [x["gpa"] for x in clist]
         cgpas = [x["cgpa"] for x in clist if x["cgpa"] > 0]
-        pass_cnt = 0
-        for x in clist:
-            st_low = x["status"].lower()
-            if "not promoted" in st_low or "fail" in st_low or "withheld" in st_low:
-                continue
-            if "promoted" in st_low or "passed" in st_low or x["gpa"] >= 2.0:
-                pass_cnt += 1
+        # ponytail: DU odd-semester portal prints 'Promoted' even with F grades / GPA < 2.0
+        pass_cnt = sum(1 for x in clist if not x["_has_fail"] and x["gpa"] >= 2.0)
         hon_cnt = sum(1 for g in gpas if g >= 3.50)
         b3_cnt = sum(1 for g in gpas if g < 3.00)
         campus_stats.append({
@@ -1155,6 +1151,9 @@ def compute_campus_hierarchy(results, focus_college="FEC", tiers=DEFAULT_HIERARC
     )
     for pos, st_row in enumerate(standing_sorted, 1):
         st_row["standing_rank"] = pos
+
+    for item in ranked_raw:
+        item.pop("_has_fail", None)
 
     has_overlap = bool(valid_tiers and n_total < 2 * max(valid_tiers))
     return {

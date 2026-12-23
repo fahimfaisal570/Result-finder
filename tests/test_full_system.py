@@ -391,12 +391,17 @@ class TestFullSystem(unittest.TestCase):
         # 0.00 Failed MUST stay in bottom; 0.00 Promoted artifact MUST be excluded from Bottom-100
         pool.append({"Registration No": 9991, "Name": "Genuine Fail", "College": "Shyamoli Engineering College", "GPA": "0.00", "CGPA": "1.20", "Overall Result": "Failed", "_sess_id": "22"})
         pool.append({"Registration No": 9992, "Name": "Ungraded Artifact", "College": "Saic Institute of Management and Technology", "GPA": "0.00", "CGPA": "2.44", "Overall Result": "Promoted", "_sess_id": "22"})
+        # DU portal prints 'Promoted' even when a student has an 'F' grade (GPA >= 2.0) or GPA < 2.0
+        pool.append({"Registration No": 9993, "Name": "Promoted With F", "College": "Faridpur Engineering College", "GPA": "2.50", "CGPA": "2.50", "Overall Result": "Promoted", "Subjects": [{"code": "MATH-101", "grade": "F", "gp": "0.00"}], "_sess_id": "22"})
 
         hier = cs.compute_campus_hierarchy(pool, focus_college="FEC")
-        self.assertEqual(hier["total_ranked"], 121)
+        self.assertEqual(hier["total_ranked"], 122)
         self.assertEqual(len(hier["unranked"]), 1)
         self.assertEqual(hier["ranked"][0]["campus"], "FEC")
         self.assertEqual(hier["ranked"][-1]["reg_no"], "9991")
+        fec_stat = next(s for s in hier["campus_stats"] if s["campus"] == "FEC")
+        self.assertLess(fec_stat["pass_rate"], 100.0)
+        self.assertNotIn("_has_fail", hier["ranked"][0])
         self.assertEqual([t["k"] for t in hier["top_tiers"]], [5, 10, 25, 50, 100])
         self.assertEqual([t["k"] for t in hier["bottom_tiers"]], [5, 10, 25, 50, 100])
         self.assertTrue(hier["has_overlap"])

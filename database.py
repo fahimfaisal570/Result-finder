@@ -3129,7 +3129,8 @@ def get_all_campus_exam_ranking(
                    er.gpa,
                    er.cgpa,
                    er.sess_id,
-                   er.profile_name
+                   er.profile_name,
+                   er.raw_json
             FROM exam_results er
             JOIN profiles p ON er.profile_name = p.name
             LEFT JOIN students s ON er.profile_name = s.profile_name
@@ -3140,8 +3141,12 @@ def get_all_campus_exam_ranking(
         fetched = conn.execute(sql, tuple(params)).fetchall()
 
     records = []
-    for reg_no, sname, col_code, status, gpa, cgpa, sid, pname in fetched:
+    for reg_no, sname, col_code, status, gpa, cgpa, sid, pname, raw_json in fetched:
         col_norm = (col_code or "FEC").strip().upper()
+        try:
+            subjects = json.loads(raw_json).get("Subjects", []) if raw_json else []
+        except (ValueError, TypeError, AttributeError):
+            subjects = []
         records.append({
             "Registration No": reg_no,
             "Name": sname or "Unknown",
@@ -3150,6 +3155,7 @@ def get_all_campus_exam_ranking(
             "Overall Result": status or "-",
             "GPA": gpa if gpa is not None else "-",
             "CGPA": cgpa if cgpa is not None else "-",
+            "Subjects": subjects,
             "_sess_id": sid or "AUTO",
             "profile_name": pname,
         })
