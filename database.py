@@ -3006,18 +3006,33 @@ def get_cross_batch_comparison(profile_names: list[str], semester_pattern: str) 
         gpa_params.extend([profile, eid])
         
     query2 = f"""
-        SELECT profile_name, gpa, cgpa
+        SELECT profile_name, gpa, cgpa, result_status, raw_json
         FROM exam_results
         WHERE {" OR ".join(gpa_clauses)}
     """
     
     gpas_by_profile = defaultdict(list)
     cgpas_by_profile = defaultdict(list)
+    pass_by_profile = defaultdict(int)
     with get_connection() as conn:
         cur = conn.execute(query2, tuple(gpa_params))
-        for profile, gpa, cgpa in cur.fetchall():
+        for profile, gpa, cgpa, status, raw_json in cur.fetchall():
             if gpa is not None:
                 gpas_by_profile[profile].append(gpa)
+                st_low = (status or "").lower()
+                try:
+                    subjects = json.loads(raw_json).get("Subjects", []) if raw_json else []
+                except (ValueError, TypeError, AttributeError):
+                    subjects = []
+                # ponytail: DU odd-semester portal prints 'Promoted' even with F grades / GPA < 2.0
+                has_fail = (
+                    "fail" in st_low
+                    or "not promoted" in st_low
+                    or "withheld" in st_low
+                    or any(str(s.get("grade", "")).strip().upper() == "F" for s in subjects)
+                )
+                if not has_fail and gpa >= 2.0:
+                    pass_by_profile[profile] += 1
             if cgpa is not None:
                 cgpas_by_profile[profile].append(cgpa)
                 
@@ -3032,7 +3047,7 @@ def get_cross_batch_comparison(profile_names: list[str], semester_pattern: str) 
             'students': len(gpas),
             'mean_gpa': round(statistics.mean(gpas), 2),
             'median_gpa': round(statistics.median(gpas), 2),
-            'pass_rate': round(sum(1 for s in gpas if s >= 2.0) / len(gpas) * 100, 1),
+            'pass_rate': round(pass_by_profile[profile] / len(gpas) * 100, 1),
             'honours_count': sum(1 for s in gpas if s >= 3.75),
             'gpa_list': gpas,
             'cgpa_list': cgpas_by_profile.get(profile, [])
