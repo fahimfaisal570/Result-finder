@@ -117,13 +117,15 @@ def test_data_integrity_and_scope():
     with _real_db():
         stats = engine.get_dataset_stats()
         assert stats["research_excluded"] >= 3
-        assert stats["profiles"] == 39  # 45 total minus 6 legacy batch 05/06 profiles
+        assert stats["profiles"] == 42  # 48 total minus 6 legacy batch 05/06 profiles
         assert "1964" in stats["pending_grades"]
         assert "1960" not in stats["pending_grades"]  # civil 05 excluded
 
         allowed = engine.get_allowed_profiles()
         for bad in ("civil 05", "civil 06", "cse 05", "cse 06", "eee 05", "eee 06"):
             assert bad not in allowed
+        for p12 in ("mec cse 12", "niter cse 12", "sec cse 12"):
+            assert p12 in allowed
 
         retakes = engine.answer_query("retake rates by department", b, anonymized=True)
         depts = {r["Department"] for r in retakes["table"]}
