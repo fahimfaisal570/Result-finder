@@ -299,7 +299,12 @@ def render_student_projection_card(row):
                     key = f"tgt_{profile_name}_{reg}_{ic['code']}"
                     overrides[ic['code']] = st.session_state.get(key, ic['current_gp'])
 
-                adj_cgpa, adj_credits = db.compute_adjusted_cgpa(deep_res.get('effective_grades', {}), overrides)
+                adj_cgpa, adj_credits = db.compute_adjusted_cgpa(
+                    deep_res.get('effective_grades', {}),
+                    overrides,
+                    official_records=deep_res.get('official_semester_records'),
+                    dept=dept,
+                )
                 cgpa_gain = adj_cgpa - deep_res['true_cgpa']
 
                 adj_pending_retake_count = 0
@@ -386,7 +391,7 @@ def render_student_projection_card(row):
 
                 # --- ML Forecast ---
                 pred_results = ml_predictor.predict_future_gpas(deep_res, dept, overrides=overrides)
-                if pred_results:
+                if pred_results and pred_results.get('predictions'):
                     with st.expander("Future GPA Forecast (ML-driven)", expanded=False):
                         p_c1, p_c2 = st.columns(2)
                         delta_cgpa = pred_results['predicted_grad_cgpa'] - adj_cgpa

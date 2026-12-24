@@ -1718,6 +1718,12 @@ def compute_deep_analysis(raw_records: list, profile_name: str, current_exam_lab
             code = str(subj.get('code', '')).strip()
             s = get_semester_from_code(code, _dept_for_sem)
             if s > 0: return s
+        # Fallback when subject grades are not published yet (e.g. "4th year 2nd semester")
+        m_sem = SEM_PATTERN.search(rec.get('_exam_name', ''))
+        if m_sem:
+            nums = re.findall(r'\d+', m_sem.group(1))
+            if len(nums) == 2:
+                return (int(nums[0]) - 1) * 2 + int(nums[1])
         return 0
 
     # Precompute abs_sem for each group once (called up to 2x per group otherwise)
@@ -1821,11 +1827,20 @@ def compute_deep_analysis(raw_records: list, profile_name: str, current_exam_lab
             # (this avoids counting subjects from a different batch's curriculum)
 
     # --- Step 5: Calculate true CGPA ---
+    dept = get_dept_from_profile(profile_name)
     total_points = sum(g['gp'] * g['credit'] for g in effective_grades.values())
     total_credits = sum(g['credit'] for g in effective_grades.values())
 
+    # ponytail: include published semester GPA when individual subject grades are missing (e.g. eee 08 4-2)
+    graded_sems = {s for code in effective_grades if (s := get_semester_from_code(code, dept)) > 0}
+    for sem_num, o_rec in official_semester_records.items():
+        if sem_num not in graded_sems and o_rec.get('gpa', 0) > 0:
+            sem_cr = get_semester_total_credits(dept, sem_num)
+            if sem_cr > 0:
+                total_points += o_rec['gpa'] * sem_cr
+                total_credits += sem_cr
+
     # Detect if early semesters are missing from scanned history
-    dept = get_dept_from_profile(profile_name)
     scanned_sems = [s for code in effective_grades if (s := get_semester_from_code(code, dept)) > 0]
     min_scanned_sem = min(scanned_sems) if scanned_sems else 1
 
@@ -1907,6 +1922,13 @@ def compute_deep_analysis(raw_records: list, profile_name: str, current_exam_lab
         current_abs_sem = max_s
         yr = (current_abs_sem - 1) // 2 + 1 if current_abs_sem > 0 else 0
         sem_in_yr = 1 if current_abs_sem % 2 == 1 else 2
+
+    if official_semester_records:
+        max_official_sem = max(official_semester_records.keys())
+        if max_official_sem > current_abs_sem:
+            current_abs_sem = max_official_sem
+            yr = (current_abs_sem - 1) // 2 + 1
+            sem_in_yr = 1 if current_abs_sem % 2 == 1 else 2
 
     if current_abs_sem > 0:
         next_abs_sem = current_abs_sem + 1
@@ -2279,6 +2301,8 @@ def compute_advanced_projection(
 def compute_adjusted_cgpa(
     effective_grades: dict,
     overrides: dict,
+    official_records: dict | None = None,
+    dept: str | None = None,
 ) -> tuple[float, float]:
     """
     Recompute CGPA after applying per-subject GP overrides.
@@ -2296,6 +2320,14 @@ def compute_adjusted_cgpa(
                 gp = target
         total_points += gp * credit
         total_credits += credit
+    if official_records and dept:
+        graded_sems = {s for code in effective_grades if (s := get_semester_from_code(code, dept)) > 0}
+        for sem_num, o_rec in official_records.items():
+            if sem_num not in graded_sems and o_rec.get('gpa', 0) > 0:
+                sem_cr = get_semester_total_credits(dept, sem_num)
+                if sem_cr > 0:
+                    total_points += o_rec['gpa'] * sem_cr
+                    total_credits += sem_cr
     adjusted_cgpa = round(total_points / total_credits, 2) if total_credits > 0 else 0.0
     return adjusted_cgpa, total_credits
 
@@ -2361,6 +2393,8 @@ def compute_per_semester_breakdown(
             target_max_sem = max(official_records.keys())
         else:
             target_max_sem = 8
+    if official_records:
+        target_max_sem = max(target_max_sem, max(official_records.keys()))
 
     # Prior Baseline Anchoring: ONLY for old curriculum main batch profiles (05, 06 batch).
     # If early semesters are missing from scanned history, seed cumulative points & credits
@@ -2383,6 +2417,29 @@ def compute_per_semester_breakdown(
     for sem_num in range(1, target_max_sem + 1):
         courses = sem_courses.get(sem_num, [])
         if not courses:
+            official = official_records.get(sem_num, {}) if official_records else {}
+            o_gpa = official.get('gpa')
+            sem_cr = get_semester_total_credits(dept, sem_num) if (o_gpa and o_gpa > 0) else 0.0
+            if sem_cr > 0:
+                sem_pts = o_gpa * sem_cr
+                cumulative_points_orig += sem_pts
+                cumulative_credits_orig += sem_cr
+                cumulative_points_adj += sem_pts
+                cumulative_credits_adj += sem_cr
+                cum_orig = round(cumulative_points_orig / cumulative_credits_orig, 2)
+                cum_adj = round(cumulative_points_adj / cumulative_credits_adj, 2)
+                o_cgpa = official.get('cgpa')
+                result.append({
+                    'semester': sem_num,
+                    'label': _sem_label(sem_num),
+                    'computed_gpa': o_gpa,
+                    'computed_cgpa': cum_adj,
+                    'official_gpa': o_gpa,
+                    'official_cgpa': o_cgpa if (o_cgpa and o_cgpa > 0) else cum_orig,
+                    'credits': round(sem_cr, 2),
+                    'points': round(sem_pts, 2),
+                    'course_count': 0,
+                })
             continue
 
         sem_points_original = sum(orig_gp * cr for _, orig_gp, _, cr in courses)
