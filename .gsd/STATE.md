@@ -36,4 +36,5 @@
 - Wave 17: Multi-Campus Monitor Sync & CodeRabbit Gate completed (52/52 tests pass, `main` + `v2` updated locally without pushing)
 - Waves 18–21: All-Campus Discovery Mode, Senior Re-Add Mod-10 UI, One-Click Campus Provisioning + Main Exam Batch Scan, and Cloud-to-Local JSON Sync Bundle completed (56/56 tests pass)
 - Waves 22–26: Dynamic Campus Top Headers (all surfaces) & All-Campus Merit Ranking + Hierarchy Comparison PDF (`Top/Bottom 5, 10, 25, 50, 100`) completed across Analytics, Results, and Exam Monitor (61/61 tests pass)
+- Wave 27: Subtle UI motion, single-accent emerald chrome, `tabular-nums`, `prefers-reduced-motion`, and Streamlit 1.58 selector cleanup in `ui_components.py` & `pages/analytics.py` (68/68 tests pass, CodeRabbit finding fixed, running locally, not pushed)
 

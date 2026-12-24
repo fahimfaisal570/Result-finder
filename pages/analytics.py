@@ -197,7 +197,7 @@ if _is_non_fec_sel and st.session_state.get("analytics_dept_val") != "CSE":
 _blackout_eee_civil = bool(st.session_state.get("analytics_all_mode", False)) or _is_non_fec_sel
 if _blackout_eee_civil:
   st.markdown(
-    "<style>[data-testid='stSidebar'] .st-key-analytics_dept_multi button:nth-of-type(n+3){opacity:0.22!important;pointer-events:none!important;background:#0e1117!important;}</style>",
+    "<style>[data-testid='stSidebar'] .st-key-analytics_dept_multi button:nth-of-type(n+3){opacity:0.22!important;pointer-events:none!important;background:var(--background-color)!important;}</style>",
     unsafe_allow_html=True,
   )
 

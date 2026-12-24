@@ -136,5 +136,10 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
 - [x] Wave 26: Ralph Loop Verification & CodeRabbit Gate
   - [x] Task 26.1: Add 4 unit/integration tests (`tests/test_full_system.py`) and confirm `61/61` pass (`pytest -q`) & `py_compile` clean
 
+- [x] Wave 27: Subtle UI Motion & Streamlit 1.58 Selector Hygiene (No Push)
+  - [x] Task 27.1: Add single-accent emerald tokens, `ENTER_SNAP` micro-transitions, `tabular-nums`, and `prefers-reduced-motion` in `ui_components.py` (skip `@keyframes` mount reveal to avoid rerun flicker)
+  - [x] Task 27.2: Replace dead Streamlit 1.58 selectors (`column` -> `stColumn`, `baseButton-*` -> `stBaseButton-*` / `stBaseLinkButton-*`, drop dead `stVerticalBlockBorderWrapper`) and align sidebar blackout bg (`var(--background-color)`) in `ui_components.py` & `pages/analytics.py`
+  - [x] Task 27.3: Verify `py_compile`, `pytest -q` (`68 passed`), and CodeRabbit review (1 minor finding fixed: dropped `!important` on `:active` `transition-duration`)
+
 
 

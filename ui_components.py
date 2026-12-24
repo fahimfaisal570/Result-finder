@@ -15,6 +15,14 @@ def inject_essential_ui():
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap">
     <style>
+        /* Design tokens (single-accent emerald + measured ENTER_SNAP easing) */
+        :root {
+            --en-accent: #10b981;
+            --en-accent-light: #34d399;
+            --en-accent-soft: rgba(16, 185, 129, 0.12);
+            --en-accent-border: rgba(16, 185, 129, 0.35);
+            --en-ease: cubic-bezier(0.16, 1, 0.3, 1);
+        }
 
         /* Typography */
         html, body, [class*="css"] {
@@ -36,9 +44,9 @@ def inject_essential_ui():
         footer { visibility: hidden !important; height: 0 !important; }
         [data-testid="stSidebarNav"] { display: none !important; }
 
-        /* Responsive Grid Columns */
+        /* Responsive Grid Columns (Streamlit 1.58 uses stColumn) */
         @media screen and (max-width: 768px) {
-            [data-testid="column"] {
+            [data-testid="stColumn"] {
                 width: 100% !important;
                 flex-basis: 100% !important;
                 margin-bottom: 1rem !important;
@@ -47,28 +55,30 @@ def inject_essential_ui():
             [data-testid="stMetricValue"] {
                 font-size: 1.5rem !important;
                 white-space: normal !important;
-                word-break: break-all !important;
+                overflow-wrap: anywhere !important;
             }
             [data-testid="stMetricLabel"] {
                 font-size: 0.65rem !important;
             }
         }
 
-        /* Metric Cards with Mint Accent */
+        /* Metric Cards with Emerald Accent */
         [data-testid="stMetric"] {
             background: var(--secondary-background-color) !important;
             border: 1px solid rgba(255, 255, 255, 0.08) !important;
-            border-left: 3px solid #10b981 !important;
+            border-left: 3px solid var(--en-accent) !important;
             border-radius: 12px;
             padding: 16px !important;
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-            transition: transform 0.2s ease;
+            transition: transform 180ms var(--en-ease), border-color 180ms var(--en-ease);
         }
         [data-testid="stMetric"]:hover {
             transform: translateY(-2px);
+            border-color: var(--en-accent-border) !important;
         }
         [data-testid="stMetricValue"] {
             font-family: 'Fira Code', monospace !important;
+            font-variant-numeric: tabular-nums !important;
         }
         [data-testid="stMetricLabel"] {
             font-weight: 500 !important;
@@ -78,67 +88,78 @@ def inject_essential_ui():
             letter-spacing: 0.05em;
         }
 
-        /* Expanders with Teal Accent */
+        /* Expanders (One-accent emerald hairline) */
         [data-testid="stExpander"] {
             border: 1px solid rgba(255, 255, 255, 0.08) !important;
-            border-left: 3px solid rgba(6, 182, 212, 0.4) !important;
+            border-left: 3px solid var(--en-accent-border) !important;
             border-radius: 8px !important;
             background: var(--secondary-background-color) !important;
+            transition: border-color 160ms var(--en-ease);
+        }
+        [data-testid="stExpander"]:hover {
+            border-color: rgba(16, 185, 129, 0.5) !important;
         }
         [data-testid="stExpander"] summary {
             font-family: 'Outfit', sans-serif !important;
             font-weight: 500 !important;
         }
 
-        /* Code Tags (Teal theme) */
+        /* Code Tags (One-accent emerald pill) */
         [data-testid="stExpander"] code,
         [data-testid="stVerticalBlock"] code {
             font-family: 'Fira Code', monospace !important;
             font-size: 0.82rem !important;
-            background: rgba(6, 182, 212, 0.12) !important;
-            color: #06b6d4 !important;
+            background: var(--en-accent-soft) !important;
+            color: var(--en-accent-light) !important;
             padding: 2px 7px !important;
             border-radius: 5px !important;
-            border: 1px solid rgba(6, 182, 212, 0.15) !important;
+            border: 1px solid rgba(16, 185, 129, 0.2) !important;
         }
 
-        /* Bordered Containers (Cards) */
-        [data-testid="stVerticalBlock"] > div[data-testid="stVerticalBlockBorderWrapper"] {
-            background: var(--secondary-background-color) !important;
-            border: 1px solid rgba(255, 255, 255, 0.08) !important;
-            border-radius: 12px !important;
-            transition: border-color 0.2s ease;
-        }
-        [data-testid="stVerticalBlock"] > div[data-testid="stVerticalBlockBorderWrapper"]:hover {
-            border-color: rgba(6, 182, 212, 0.3) !important;
-        }
-
-        /* Buttons */
-        [data-testid="baseButton-secondary"] {
+        /* Buttons & Link Buttons (Streamlit 1.58 testids) */
+        [data-testid="stBaseButton-secondary"],
+        [data-testid="stBaseLinkButton-secondary"] {
             border-radius: 8px !important;
             border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            transition: transform 120ms var(--en-ease), background-color 140ms var(--en-ease), border-color 140ms var(--en-ease);
         }
-        [data-testid="baseButton-primary"] {
+        [data-testid="stBaseButton-secondary"]:hover,
+        [data-testid="stBaseLinkButton-secondary"]:hover {
+            border-color: var(--en-accent-border) !important;
+        }
+        [data-testid="stBaseButton-primary"],
+        [data-testid="stBaseLinkButton-primary"] {
             border-radius: 8px !important;
-            background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%) !important;
+            background: var(--en-accent) !important;
+            color: #09090B !important;
             border: none !important;
-            box-shadow: 0 4px 6px -1px rgba(6, 182, 212, 0.3) !important;
+            font-weight: 600 !important;
+            transition: transform 120ms var(--en-ease), background-color 140ms var(--en-ease), box-shadow 140ms var(--en-ease);
         }
-        [data-testid="baseButton-primary"]:hover {
-            box-shadow: 0 6px 8px -1px rgba(6, 182, 212, 0.4) !important;
+        [data-testid="stBaseButton-primary"]:hover,
+        [data-testid="stBaseLinkButton-primary"]:hover {
+            background: var(--en-accent-light) !important;
+            box-shadow: 0 4px 10px -2px rgba(16, 185, 129, 0.35) !important;
             transform: translateY(-1px);
+        }
+        [data-testid="stBaseButton-primary"]:active,
+        [data-testid="stBaseButton-secondary"]:active,
+        [data-testid="stBaseLinkButton-primary"]:active,
+        [data-testid="stBaseLinkButton-secondary"]:active {
+            transform: scale(0.985) !important;
+            transition-duration: 70ms;
         }
 
         /* Links */
-        a { 
-            color: inherit !important; 
-            text-decoration: none !important; 
-            font-weight: 500 !important; 
-            transition: opacity 0.2s ease;
+        a {
+            color: inherit !important;
+            text-decoration: none !important;
+            font-weight: 500 !important;
+            transition: opacity 140ms var(--en-ease);
         }
-        a:hover { 
-            text-decoration: underline !important; 
-            opacity: 0.8;
+        a:hover {
+            text-decoration: underline !important;
+            opacity: 0.85;
         }
 
         /* Full Width Tabs */
@@ -161,13 +182,25 @@ def inject_essential_ui():
         }
 
         /* Right Align Buttons in Last Column */
-        div[data-testid="column"]:nth-last-child(1 of div[data-testid="column"]) div[data-testid="stButton"] {
+        div[data-testid="stColumn"]:nth-last-child(1 of div[data-testid="stColumn"]) div[data-testid="stButton"],
+        div[data-testid="stColumn"]:nth-last-child(1 of div[data-testid="stColumn"]) div[data-testid="stDownloadButton"] {
             display: flex !important;
             justify-content: flex-end !important;
         }
-        div[data-testid="column"]:nth-last-child(1 of div[data-testid="column"]) div[data-testid="stDownloadButton"] {
-            display: flex !important;
-            justify-content: flex-end !important;
+
+        /* Reduced motion accessibility */
+        @media (prefers-reduced-motion: reduce) {
+            [data-testid="stMetric"],
+            [data-testid="stExpander"],
+            [data-testid="stBaseButton-primary"],
+            [data-testid="stBaseButton-secondary"],
+            [data-testid="stBaseLinkButton-primary"],
+            [data-testid="stBaseLinkButton-secondary"],
+            a,
+            .social-btn {
+                transition-duration: 0.01ms !important;
+                animation-duration: 0.01ms !important;
+            }
         }
     </style>
     """
@@ -236,13 +269,18 @@ def add_contact_section():
         border: 1px solid rgba(255, 255, 255, 0.08);
         color: var(--text-color) !important;
         opacity: 0.7;
-        transition: all 0.2s ease;
+        transition: transform 160ms var(--en-ease), opacity 160ms var(--en-ease), border-color 160ms var(--en-ease), box-shadow 160ms var(--en-ease);
     }
     .social-btn:hover {
         background: var(--secondary-background-color);
         opacity: 1;
         transform: translateY(-2px);
+        border-color: var(--en-accent-border);
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+    .social-btn:active {
+        transform: scale(0.96);
+        transition-duration: 70ms;
     }
     .social-btn svg {
         width: 20px;
@@ -410,7 +448,7 @@ def render_dept_selector(selected_campus: str, key: str, include_all: bool = Fal
         st.session_state[key] = "CSE"
         nth_start = 3 if include_all else 2
         st.markdown(
-            f"<style>[data-testid='stSidebar'] .st-key-{key} button:nth-of-type(n+{nth_start}){{opacity:0.22!important;pointer-events:none!important;background:#0e1117!important;}}</style>",
+            f"<style>[data-testid='stSidebar'] .st-key-{key} button:nth-of-type(n+{nth_start}){{opacity:0.22!important;pointer-events:none!important;background:var(--background-color)!important;}}</style>",
             unsafe_allow_html=True,
         )
     selected = st.sidebar.segmented_control("Department", dept_opts, key=key) or default_val
