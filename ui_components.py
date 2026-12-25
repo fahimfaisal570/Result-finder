@@ -44,21 +44,19 @@ def inject_essential_ui():
         footer { visibility: hidden !important; height: 0 !important; }
         [data-testid="stSidebarNav"] { display: none !important; }
 
-        /* Responsive Grid Columns (Streamlit 1.58 uses stColumn) */
+        /* Responsive Mobile Polish (let Streamlit 1.58 handle stColumn stacking natively at 640px) */
         @media screen and (max-width: 768px) {
-            [data-testid="stColumn"] {
-                width: 100% !important;
-                flex-basis: 100% !important;
-                margin-bottom: 1rem !important;
+            [data-testid="stMetric"] {
+                padding: 12px 14px !important;
+                margin-bottom: 0.5rem !important;
             }
-            .stMetric { margin-bottom: 20px !important; }
             [data-testid="stMetricValue"] {
-                font-size: 1.5rem !important;
+                font-size: 1.4rem !important;
                 white-space: normal !important;
                 overflow-wrap: anywhere !important;
             }
             [data-testid="stMetricLabel"] {
-                font-size: 0.65rem !important;
+                font-size: 0.68rem !important;
             }
         }
 
@@ -72,9 +70,11 @@ def inject_essential_ui():
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
             transition: transform 180ms var(--en-ease), border-color 180ms var(--en-ease);
         }
-        [data-testid="stMetric"]:hover {
-            transform: translateY(-2px);
-            border-color: var(--en-accent-border) !important;
+        @media (hover: hover) {
+            [data-testid="stMetric"]:hover {
+                transform: translateY(-2px);
+                border-color: var(--en-accent-border) !important;
+            }
         }
         [data-testid="stMetricValue"] {
             font-family: 'Fira Code', monospace !important;
@@ -96,17 +96,19 @@ def inject_essential_ui():
             background: var(--secondary-background-color) !important;
             transition: border-color 160ms var(--en-ease);
         }
-        [data-testid="stExpander"]:hover {
-            border-color: rgba(16, 185, 129, 0.5) !important;
+        @media (hover: hover) {
+            [data-testid="stExpander"]:hover {
+                border-color: rgba(16, 185, 129, 0.5) !important;
+            }
         }
         [data-testid="stExpander"] summary {
             font-family: 'Outfit', sans-serif !important;
             font-weight: 500 !important;
         }
 
-        /* Code Tags (One-accent emerald pill) */
-        [data-testid="stExpander"] code,
-        [data-testid="stVerticalBlock"] code {
+        /* Inline Code Tags (One-accent emerald pill; skip fenced pre code blocks) */
+        [data-testid="stExpander"] :not(pre) > code,
+        [data-testid="stVerticalBlock"] :not(pre) > code {
             font-family: 'Fira Code', monospace !important;
             font-size: 0.82rem !important;
             background: var(--en-accent-soft) !important;
@@ -116,16 +118,18 @@ def inject_essential_ui():
             border: 1px solid rgba(16, 185, 129, 0.2) !important;
         }
 
-        /* Buttons & Link Buttons (Streamlit 1.58 testids) */
+        /* Buttons & Link Buttons (Streamlit 1.58 testids; guard disabled state) */
         [data-testid="stBaseButton-secondary"],
         [data-testid="stBaseLinkButton-secondary"] {
             border-radius: 8px !important;
             border: 1px solid rgba(255, 255, 255, 0.12) !important;
             transition: transform 120ms var(--en-ease), background-color 140ms var(--en-ease), border-color 140ms var(--en-ease);
         }
-        [data-testid="stBaseButton-secondary"]:hover,
-        [data-testid="stBaseLinkButton-secondary"]:hover {
-            border-color: var(--en-accent-border) !important;
+        @media (hover: hover) {
+            [data-testid="stBaseButton-secondary"]:not(:disabled):hover,
+            [data-testid="stBaseLinkButton-secondary"]:not([aria-disabled="true"]):hover {
+                border-color: var(--en-accent-border) !important;
+            }
         }
         [data-testid="stBaseButton-primary"],
         [data-testid="stBaseLinkButton-primary"] {
@@ -134,39 +138,50 @@ def inject_essential_ui():
             color: #09090B !important;
             border: none !important;
             font-weight: 600 !important;
+            text-decoration: none !important;
             transition: transform 120ms var(--en-ease), background-color 140ms var(--en-ease), box-shadow 140ms var(--en-ease);
         }
-        [data-testid="stBaseButton-primary"]:hover,
-        [data-testid="stBaseLinkButton-primary"]:hover {
-            background: var(--en-accent-light) !important;
-            box-shadow: 0 4px 10px -2px rgba(16, 185, 129, 0.35) !important;
-            transform: translateY(-1px);
+        [data-testid="stBaseButton-primary"]:disabled,
+        [data-testid="stBaseLinkButton-primary"][aria-disabled="true"] {
+            background: rgba(255, 255, 255, 0.08) !important;
+            color: rgba(226, 232, 240, 0.4) !important;
+            cursor: not-allowed !important;
+            box-shadow: none !important;
         }
-        [data-testid="stBaseButton-primary"]:active,
-        [data-testid="stBaseButton-secondary"]:active,
-        [data-testid="stBaseLinkButton-primary"]:active,
-        [data-testid="stBaseLinkButton-secondary"]:active {
+        @media (hover: hover) {
+            [data-testid="stBaseButton-primary"]:not(:disabled):hover,
+            [data-testid="stBaseLinkButton-primary"]:not([aria-disabled="true"]):hover {
+                background: var(--en-accent-light) !important;
+                color: #09090B !important;
+                text-decoration: none !important;
+                box-shadow: 0 4px 10px -2px rgba(16, 185, 129, 0.35) !important;
+                transform: translateY(-1px);
+            }
+        }
+        [data-testid="stBaseButton-primary"]:not(:disabled):active,
+        [data-testid="stBaseButton-secondary"]:not(:disabled):active,
+        [data-testid="stBaseLinkButton-primary"]:not([aria-disabled="true"]):active,
+        [data-testid="stBaseLinkButton-secondary"]:not([aria-disabled="true"]):active {
             transform: scale(0.985) !important;
             transition-duration: 70ms;
         }
 
-        /* Links */
-        a {
+        /* Plain Links (exclude Streamlit link buttons) */
+        a:not([data-testid^="stBaseLinkButton"]) {
             color: inherit !important;
             text-decoration: none !important;
             font-weight: 500 !important;
             transition: opacity 140ms var(--en-ease);
         }
-        a:hover {
+        a:not([data-testid^="stBaseLinkButton"]):hover {
             text-decoration: underline !important;
             opacity: 0.85;
         }
 
-        /* Full Width Tabs */
+        /* Full Width Tabs (desktop; mobile scrolls horizontally below) */
         div[data-testid="stTabs"] [role="tablist"] {
             display: flex !important;
             width: 100% !important;
-            overflow: hidden !important;
         }
         div[data-testid="stTabs"] [role="tablist"] button {
             flex: 1 1 0% !important;
@@ -176,16 +191,68 @@ def inject_essential_ui():
             white-space: nowrap !important;
             overflow: hidden !important;
             text-overflow: ellipsis !important;
-            font-size: clamp(0.65rem, 1.5vw, 0.85rem) !important;
+            font-size: clamp(0.72rem, 1.4vw, 0.85rem) !important;
             padding-left: 4px !important;
             padding-right: 4px !important;
         }
 
-        /* Right Align Buttons in Last Column */
-        div[data-testid="stColumn"]:nth-last-child(1 of div[data-testid="stColumn"]) div[data-testid="stButton"],
-        div[data-testid="stColumn"]:nth-last-child(1 of div[data-testid="stColumn"]) div[data-testid="stDownloadButton"] {
-            display: flex !important;
-            justify-content: flex-end !important;
+        /* Compact Scrollable Breakdown Table (keeps columns side-by-side on mobile) */
+        .en-table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .en-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.86rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .en-table th,
+        .en-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            white-space: nowrap;
+            text-align: right;
+        }
+        .en-table th:first-child,
+        .en-table td:first-child {
+            text-align: left;
+            font-weight: 600;
+        }
+        .en-table th {
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            opacity: 0.75;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .en-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+        .en-delta-pos { color: #34d399; font-size: 0.8em; }
+        .en-delta-neg { color: #f87171; font-size: 0.8em; }
+
+        /* Mobile overrides placed AFTER base rules so cascade order wins */
+        @media screen and (max-width: 768px) {
+            div[data-testid="stTabs"] [role="tablist"] {
+                overflow-x: auto !important;
+                overflow-y: hidden !important;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+            }
+            div[data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar {
+                display: none;
+            }
+            div[data-testid="stTabs"] [role="tablist"] button {
+                flex: 0 0 auto !important;
+                font-size: 0.78rem !important;
+                padding-left: 12px !important;
+                padding-right: 12px !important;
+            }
+            .en-table { font-size: 0.78rem; }
+            .en-table th, .en-table td { padding: 6px 8px; }
         }
 
         /* Reduced motion accessibility */

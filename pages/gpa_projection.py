@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import time
+import html
 import json
 import ui_components as ui
 
@@ -357,37 +358,40 @@ def render_student_projection_card(row):
 
                 if _sem_breakdown:
                     with st.expander("Semester-wise GPA & CGPA Breakdown", expanded=False):
-                        _hdr = st.columns([1, 1.2, 1.2, 1.2, 1.2, 0.8])
-                        _hdr[0].markdown("**Semester**")
-                        _hdr[1].markdown("**Official GPA**")
-                        _hdr[2].markdown("**Adjusted GPA**")
-                        _hdr[3].markdown("**Official CGPA**")
-                        _hdr[4].markdown("**Adjusted CGPA**")
-                        _hdr[5].markdown("**Credits**")
-                        st.markdown("---")
+                        def _fmt_delta(computed, official):
+                            if official is not None and official > 0:
+                                _d = computed - official
+                                if abs(_d) >= 0.01:
+                                    _cls = "en-delta-pos" if _d > 0 else "en-delta-neg"
+                                    return f' <span class="{_cls}">({_d:+.2f})</span>'
+                            return ""
 
+                        _tbl_rows = []
                         for _sb in _sem_breakdown:
-                            _row = st.columns([1, 1.2, 1.2, 1.2, 1.2, 0.8])
-                            _row[0].markdown(f"**{_sb['label']}**")
                             _o_gpa = _sb.get('official_gpa')
-                            _row[1].markdown(f"{_o_gpa:.2f}" if _o_gpa is not None else "—")
-                            _gpa_diff = ""
-                            if _o_gpa is not None and _o_gpa > 0:
-                                _delta_g = _sb['computed_gpa'] - _o_gpa
-                                if abs(_delta_g) >= 0.01:
-                                    _color = "green" if _delta_g > 0 else "red"
-                                    _gpa_diff = f" :{_color}[({_delta_g:+.2f})]"
-                            _row[2].markdown(f"{_sb['computed_gpa']:.2f}{_gpa_diff}")
                             _o_cgpa = _sb.get('official_cgpa')
-                            _row[3].markdown(f"{_o_cgpa:.2f}" if _o_cgpa is not None else "—")
-                            _adj_diff = ""
-                            if _o_cgpa is not None and _o_cgpa > 0:
-                                _delta = _sb['computed_cgpa'] - _o_cgpa
-                                if abs(_delta) >= 0.01:
-                                    _color = "green" if _delta > 0 else "red"
-                                    _adj_diff = f" :{_color}[({_delta:+.2f})]"
-                            _row[4].markdown(f"{_sb['computed_cgpa']:.2f}{_adj_diff}")
-                            _row[5].markdown(f"{_sb['credits']:.2f}")
+                            _o_gpa_str = f"{_o_gpa:.2f}" if _o_gpa is not None else "—"
+                            _o_cgpa_str = f"{_o_cgpa:.2f}" if _o_cgpa is not None else "—"
+                            _tbl_rows.append(
+                                f"<tr>"
+                                f"<td>{html.escape(str(_sb['label']))}</td>"
+                                f"<td>{_o_gpa_str}</td>"
+                                f"<td>{_sb['computed_gpa']:.2f}{_fmt_delta(_sb['computed_gpa'], _o_gpa)}</td>"
+                                f"<td>{_o_cgpa_str}</td>"
+                                f"<td>{_sb['computed_cgpa']:.2f}{_fmt_delta(_sb['computed_cgpa'], _o_cgpa)}</td>"
+                                f"<td>{_sb['credits']:.2f}</td>"
+                                f"</tr>"
+                            )
+                        st.markdown(
+                            "<div class='en-table-wrap'><table class='en-table'>"
+                            "<thead><tr>"
+                            "<th>Semester</th><th>Official GPA</th><th>Adjusted GPA</th>"
+                            "<th>Official CGPA</th><th>Adjusted CGPA</th><th>Credits</th>"
+                            "</tr></thead>"
+                            f"<tbody>{''.join(_tbl_rows)}</tbody>"
+                            "</table></div>",
+                            unsafe_allow_html=True,
+                        )
 
                 # --- ML Forecast ---
                 pred_results = ml_predictor.predict_future_gpas(deep_res, dept, overrides=overrides)

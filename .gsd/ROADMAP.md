@@ -141,5 +141,10 @@ All tasks derived from [Code Rabbit Review Report](file:///c:/Users/Ucc/Download
   - [x] Task 27.2: Replace dead Streamlit 1.58 selectors (`column` -> `stColumn`, `baseButton-*` -> `stBaseButton-*` / `stBaseLinkButton-*`, drop dead `stVerticalBlockBorderWrapper`) and align sidebar blackout bg (`var(--background-color)`) in `ui_components.py` & `pages/analytics.py`
   - [x] Task 27.3: Verify `py_compile`, `pytest -q` (`68 passed`), and CodeRabbit review (1 minor finding fixed: dropped `!important` on `:active` `transition-duration`)
 
+- [x] Wave 28: Mobile Responsiveness, Button Guards & Breakdown Table Fix
+  - [x] Task 28.1: Remove `stColumn` mobile override and `nth-last-child` last-column button right-align hijack in `ui_components.py`; let Streamlit 1.58 handle `640px` stacking natively
+  - [x] Task 28.2: Guard disabled buttons/link buttons, exclude `stBaseLinkButton-*` from global `a` underline rule, guard hover lifts with `@media (hover: hover)`, scope inline code pills to `:not(pre) > code`, and move mobile scrollable `stTabs` rule after base tab rules
+  - [x] Task 28.3: Replace 6-column `st.columns` GPA/CGPA breakdown in `pages/gpa_projection.py` with horizontally scrollable `.en-table-wrap` HTML table and add CSS/table regression test (`tests/test_full_system.py`)
+
 
 

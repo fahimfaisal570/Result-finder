@@ -495,6 +495,25 @@ class TestFullSystem(unittest.TestCase):
         self.assertNotIn("552", probed_eids)  # 552 resolved from DB without network probe
         self.assertEqual(len(probed_eids), calls_after_first)
 
+    def test_mobile_ui_and_breakdown_table_invariants(self):
+        import pathlib, re
+        ui_src = pathlib.Path("ui_components.py").read_text(encoding="utf-8")
+        gp_src = pathlib.Path("pages/gpa_projection.py").read_text(encoding="utf-8")
+        css = re.search(r"<style>(.*?)</style>", ui_src, re.S).group(1)
+        self.assertEqual(css.count("{"), css.count("}"))
+        self.assertNotIn('[data-testid="stColumn"]', css)
+        self.assertNotIn("nth-last-child", css)
+        self.assertIn(":disabled", css)
+        self.assertIn("aria-disabled", css)
+        self.assertIn("@media (hover: hover)", css)
+        self.assertIn("prefers-reduced-motion", css)
+        self.assertLess(css.index("flex: 1 1 0%"), css.index("flex: 0 0 auto"))
+        self.assertIn(".en-table-wrap", css)
+        self.assertIn("overflow-x: auto", css)
+        self.assertIn('a:not([data-testid^="stBaseLinkButton"])', css)
+        self.assertIn("en-table-wrap", gp_src)
+        self.assertIn("html.escape(", gp_src)
+
     def tearDown(self):
         # We don't manually delete the file here to avoid PermissionError on Windows.
         # Temp files are cleaned up by OS eventually or when the process ends.
